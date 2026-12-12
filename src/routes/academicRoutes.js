@@ -10,6 +10,7 @@ const model = require('../academic/model');
 const storage = require('../academic/storage');
 const names = require('../academic/names');
 const signatures = require('../academic/signatureModel');
+const signatureName = require('../utils/signatureName');
 const pdf = require('../academic/pdf');
 const withLock = require('../academic/lock');
 const { periodText,validatePeriod,dateOnly } = require('../academic/period');
@@ -75,6 +76,7 @@ async function versionRows(req,kind,rows) {
     const signed=await signatures.list(kind,row.id);
     const context=index===0 ? await signatures.context(kind,row.id) : null;
     return {...row,professorSigned:signed.some((s) => s.signer_role==='professor'),headSigned:signed.some((s) => s.signer_role==='head'),
+      signedStorageProvider:signed.at(-1)?.storage_provider || null,
       signRole:context ? signatures.nextRole(context,signed,req.session.professor.id,req.academicHead) : null};
   }));
 }
@@ -120,12 +122,14 @@ router.get('/sabanas/materias/:id/versiones/:version',handle(async (req,res) => 
 
 router.get('/actividades',handle(async (req,res) => {
   const { code,semesters }=await selectedSemester(req);
-  return res.render('academic-activities.html',{ title:'Actividades Complementarias',department:false,rows:await model.listActivities(code,req.session.professor.id),catalog,code,semesters,current:code===req.semester.code,error:null });
+  return res.render('academic-activities.html',{ title:'Actividades Complementarias',department:false,rows:await model.listActivities(code,req.session.professor.id),
+    signedPending:await model.signedDrafts(code,req.session.professor.id),catalog,code,semesters,current:code===req.semester.code,error:null });
 }));
 router.get('/actividades/departamento',handle(async (req,res) => {
   if (!req.academicActor.review) throw fail('No tienes acceso a las actividades del departamento.',403);
   const { code,semesters }=await selectedSemester(req);
-  return res.render('academic-activities.html',{ title:'Actividades Complementarias',department:true,rows:await model.listActivities(code),catalog,code,semesters,current:code===req.semester.code,error:null });
+  return res.render('academic-activities.html',{ title:'Actividades Complementarias',department:true,rows:await model.listActivities(code),
+    signedPending:await model.signedDrafts(code),catalog,code,semesters,current:code===req.semester.code,error:null });
 }));
 router.post('/actividades',handle(async (req,res) => {
   const code=String(req.body.activity_code || '');
@@ -186,7 +190,9 @@ router.post('/actividades/:id',handle(async (req,res) => {
       const previous=await model.versions(activity.id);
       const prepared=previous[0];
       const frozen=prepared ? JSON.parse(prepared.snapshot_json) : null;
-      if (prepared?.delivery_state==='prepared' && prepared.prepared_revision===activity.revision && frozen.head_id===head.id && frozen.head_name===head.full_name) {
+      const preserveSigned=prepared && (await signatures.list('activity',prepared.id)).length>0;
+      if (prepared?.delivery_state==='prepared' && prepared.prepared_revision===activity.revision && frozen.head_id===head.id && frozen.head_name===head.full_name
+        && (frozen.signature_name_order==='given_first' || preserveSigned)) {
         if (req.body.action==='sign') signatureVersion=prepared.id;
         else await model.publishPrepared(activity.id,activity.revision,prepared.id);
         return;
@@ -194,6 +200,7 @@ router.post('/actividades/:id',handle(async (req,res) => {
       const version=previous.length+1;
       const semester=await Semester.findByCode(activity.semester);
       const snapshot={ professor_name:activity.full_name,head_name:head.full_name,head_id:head.id,project_name:activity.project_name,period:periodText(semester),
+        professor_signature_name:signatureName(activity.full_name),head_signature_name:signatureName(head.full_name),signature_name_order:'given_first',
         progress:data.progress,...data,semester:activity.semester,period_start:dateOnly(semester.period_start),period_end:dateOnly(semester.period_end),
         attachments:evidence.map((file,index) => `${index+1}. ${file.original_name}`).join('\n') || 'Sin documentos anexados.',
         evidence:evidence.map((file) => ({ id:file.id,name:file.original_name })),

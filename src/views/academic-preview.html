@@ -1,0 +1,8 @@
+<%- include('partials/head.html',{title}) %>
+<body class="app-screen"><div class="layout academic-layout"><main class="academic-main">
+  <header class="page-header"><div><p class="eyebrow"><%= doc.semester %> · <%= doc.activity_id ? 'Actividades Complementarias' : 'Sábana de calificaciones' %></p><h1><%= title %></h1></div><a class="ghost-button" href="<%= urlFor(returnPath) %>"><%= doc.activity_id ? 'Volver al reporte' : 'Ver sábana' %></a></header>
+  <p class="academic-context"><strong><%= doc.project_name || doc.subject_name %></strong><br><%= file.original_name %><br><%= file.signer_role==='head' ? 'Copia firmada por jefatura' : file.signer_role==='professor' ? 'Copia firmada por el profesor' : 'PDF original' %></p>
+  <% if (doc.delivery_state==='prepared') { %><div class="notice notice-warning" role="status"><strong>Reporte pendiente de envío.</strong> Todavía no se ha entregado al departamento.</div><% } %>
+  <div class="academic-document-actions"><a class="primary-button" href="<%= urlFor(signaturePath) %>"><%= role ? (role==='head' ? 'Firmar como jefatura' : 'Firmar documento') : 'Ver firmas' %></a><a class="ghost-button" href="<%= urlFor(pdfPath) %>" download="<%= file.original_name %>">Descargar PDF</a></div>
+  <%- include('partials/academic-pdf-preview.html',{pdfPath}) %>
+</main><%- include('partials/academic-sidebar.html') %></div><%- include('partials/academic-overlay.html') %><script type="module" src="<%= urlFor('/js/pdf-preview.js') %>"></script></body></html>

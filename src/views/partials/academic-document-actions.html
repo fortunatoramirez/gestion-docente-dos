@@ -3,6 +3,7 @@
   <% if (kind==='activity') { %><span class="status-chip <%= file.headSigned ? 'status-on' : 'status-warning' %>"><%= file.headSigned ? 'Firma de jefatura completa' : 'Firma de jefatura pendiente' %></span><% } %>
 </div>
 <div class="academic-document-actions">
+  <a class="ghost-button" href="<%= urlFor('/firmas/'+kind+'/'+file.id+'/vista-previa') %>">Vista previa</a>
   <a class="ghost-button" href="<%= urlFor(downloadPath) %>"><%= kind==='grade' ? 'Descargar sábana' : 'Descargar reporte' %></a>
   <a class="<%= file.signRole ? 'primary-button' : 'ghost-button' %>" href="<%= urlFor('/firmas/'+kind+'/'+file.id) %>"><%= file.signRole==='head' ? 'Firmar como jefatura' : file.signRole==='professor' ? (kind==='grade' ? 'Firmar sábana' : 'Firmar reporte') : 'Ver firmas' %></a>
 </div>

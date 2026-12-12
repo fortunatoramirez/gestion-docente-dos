@@ -13,7 +13,7 @@
   <% } %>
   <section class="academic-section"><h2><%= department ? 'Reportes del departamento' : 'Mis actividades' %></h2>
     <div class="table-scroll"><table class="data-table"><thead><tr><% if (department) { %><th>Profesor</th><% } %><th>Actividad</th><th>Avance</th><th>Estado</th><th></th></tr></thead><tbody>
-      <% rows.forEach((row) => { %><tr><% if (department) { %><td><%= row.full_name %><small><%= row.employee_number %></small></td><% } %><td><strong><%= row.project_name %></strong><small><%= row.activity_code %></small></td><td><%= row.progress %>%</td><td><span class="status-chip <%= row.status==='submitted' ? 'status-on' : 'status-warning' %>"><%= row.status==='submitted' ? 'Entregado' : 'Borrador' %></span></td><td><a class="table-link" href="<%= urlFor('/actividades/'+row.id) %>">Abrir</a></td></tr><% }) %>
+      <% rows.forEach((row) => { %><tr><% if (department) { %><td><%= row.full_name %><small><%= row.employee_number %></small></td><% } %><td><strong><%= row.project_name %></strong><small><%= row.activity_code %></small></td><td><%= row.progress %>%</td><td><span class="status-chip <%= row.status==='submitted' ? 'status-on' : 'status-warning' %>"><%= row.status==='submitted' ? 'Entregado' : signedPending.includes(row.id) ? 'Firmado, falta enviar' : 'Borrador' %></span></td><td><a class="table-link" href="<%= urlFor('/actividades/'+row.id) %>">Abrir</a></td></tr><% }) %>
       <% if (!rows.length) { %><tr><td colspan="5">Sin reportes de actividades complementarias en este semestre.</td></tr><% } %>
     </tbody></table></div>
   </section>

@@ -4,11 +4,11 @@
   <p class="academic-context"><strong><%= doc.project_name || doc.subject_name %></strong><br><%= doc.full_name || doc.professor_name %><%= doc.group_code ? ' · '+doc.group_code : '' %><br><%= doc.original_name %></p>
   <% if (saved) { %><div class="notice notice-success" role="status">Firma guardada. Se conservó el PDF original.</div><% } %>
   <% if (uploaded && role) { %><div class="notice notice-success" role="status">Sábana guardada. Falta tu firma.</div><% } %>
-  <% if (doc.delivery_state==='prepared') { %><p class="academic-context"><strong>Reporte pendiente de entrega.</strong></p><% } %>
-  <div class="form-actions"><a class="primary-button" href="<%= urlFor(signaturePath+'/documento') %>" download="<%= signatures.at(-1)?.original_name || doc.original_name %>">Descargar PDF<%= signatures.length ? ' firmado' : '' %></a><a class="ghost-button" href="<%= urlFor(signaturePath+'/documento?original=1') %>" download="<%= doc.original_name %>">PDF original</a></div>
+  <% if (doc.delivery_state==='prepared') { %><div class="notice notice-warning" role="status"><strong>Reporte pendiente de envío.</strong> Todavía no se ha entregado al departamento.</div><% } %>
+  <div class="form-actions"><a class="ghost-button" href="<%= urlFor(signaturePath+'/vista-previa') %>">Vista previa</a><a class="primary-button" href="<%= urlFor(signaturePath+'/documento') %>" download="<%= signatures.at(-1)?.original_name || doc.original_name %>">Descargar PDF<%= signatures.length ? ' firmado' : '' %></a><a class="ghost-button" href="<%= urlFor(signaturePath+'/documento?original=1') %>" download="<%= doc.original_name %>">PDF original</a></div>
   <section class="academic-section"><h2>Estado de firmas</h2>
     <ul class="academic-files"><% ['professor',...(doc.activity_id ? ['head'] : [])].forEach((signerRole) => { const signed=signatures.find((row) => row.signer_role===signerRole); %>
-      <li><div><strong><%= signerRole==='head' ? 'Jefatura de departamento' : 'Profesor' %></strong><% if (signed) { %><small><%= signed.signer_name %> · <%= new Date(signed.created_at).toLocaleString('es-MX',{timeZone:'America/Tijuana'}) %></small><small><%= signed.method==='upload' ? 'PDF firmado externamente; firma no validada con certificado por la plataforma.' : 'Firma visual sin certificado digital.' %></small><a href="<%= urlFor(signaturePath+'/documento?firma='+signed.id) %>" download="<%= signed.original_name %>">Descargar esta copia</a><% } %></div><span class="status-chip <%= signed ? 'status-on' : 'status-warning' %>"><%= signed ? 'Firmado' : 'Pendiente' %></span></li>
+      <li><div><strong><%= signerRole==='head' ? 'Jefatura de departamento' : 'Profesor' %></strong><% if (signed) { %><small><%= signed.signer_name %> · <%= new Date(signed.created_at).toLocaleString('es-MX',{timeZone:'America/Tijuana'}) %></small><small><%= signed.method==='upload' ? 'PDF firmado externamente; firma no validada con certificado por la plataforma.' : 'Firma visual sin certificado digital.' %></small><a href="<%= urlFor(signaturePath+'/vista-previa?firma='+signed.id) %>">Ver esta copia</a> · <a href="<%= urlFor(signaturePath+'/documento?firma='+signed.id) %>" download="<%= signed.original_name %>">Descargar esta copia</a><% } %></div><span class="status-chip <%= signed ? 'status-on' : 'status-warning' %>"><%= signed ? 'Firmado' : 'Pendiente' %></span></li>
     <% }) %></ul>
   </section>
   <% if (role) { %>
@@ -30,10 +30,12 @@
       </div>
       <label class="signature-consent"><input type="checkbox" name="consent" value="1" required>Confirmo que he revisado este documento y que la firma que incorporo es mía.</label>
       <p class="academic-error" data-signature-error role="alert"></p>
-      <button class="primary-button" type="submit" data-signature-submit disabled>Guardar firma</button>
+      <button class="primary-button" type="submit" data-signature-submit disabled><%= doc.delivery_state==='prepared' ? 'Guardar firma y continuar al envío' : 'Guardar firma' %></button>
     </form>
   </section>
   <% } else if (doc.is_current && doc.latest_id===doc.id && doc.status!=='draft' && doc.activity_id && !signatures.some((row) => row.signer_role==='professor')) { %><p class="muted">Pendiente de la firma del profesor.</p><% } %>
+  <% if (!role) { %><section class="academic-section"><h2>Vista previa del documento</h2><%- include('partials/academic-pdf-preview.html',{pdfPath:signaturePath+'/documento'}) %></section><% } %>
 </main><%- include('partials/academic-sidebar.html') %></div><%- include('partials/academic-overlay.html') %>
 <% if (role) { %><script src="<%= urlFor('/vendor/signature-pad.js') %>"></script><script type="module" src="<%= urlFor('/js/signature.js') %>"></script><% } %>
+<% if (!role) { %><script type="module" src="<%= urlFor('/js/pdf-preview.js') %>"></script><% } %>
 </body></html>

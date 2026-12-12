@@ -113,14 +113,14 @@
         overlay.hidden=false;
       }
       form.dataset.busy='1';
-      form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled=true; });
+      Array.from(form.elements).forEach(function (control) { if (control.type==='submit') control.disabled=true; });
     });
   });
   window.addEventListener('pageshow',function () {
     document.querySelectorAll('[data-academic-overlay]').forEach(function (overlay) { overlay.hidden=true; });
     document.querySelectorAll('[data-academic-form]').forEach(function (form) {
       form.dataset.busy='';
-      form.querySelectorAll('button[type="submit"]').forEach(function (button) { button.disabled=false; });
+      Array.from(form.elements).forEach(function (control) { if (control.type==='submit') control.disabled=false; });
     });
   });
 })();

@@ -1,3 +1,4 @@
+import {loadPdf} from './pdf-document.js';
 const form=document.querySelector('[data-signature-form]');
 if (form) {
   const error=form.querySelector('[data-signature-error]'),submit=form.querySelector('[data-signature-submit]');
@@ -93,9 +94,7 @@ if (form) {
   window.addEventListener('pageshow',() => {busy=false;ready();});
   changeMode();
   try {
-    const pdfjs=await import(form.dataset.vendor+'pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc=form.dataset.vendor+'pdf.worker.mjs';
-    pdf=await pdfjs.getDocument({url:form.dataset.previewUrl,isEvalSupported:false,enableXfa:false,
-      cMapUrl:form.dataset.vendor+'cmaps/',cMapPacked:true,standardFontDataUrl:form.dataset.vendor+'standard_fonts/',wasmUrl:form.dataset.vendor+'wasm/'}).promise;
+    pdf=await loadPdf(form.dataset.previewUrl,form.dataset.vendor);
     await render();
   } catch {status.textContent='No fue posible mostrar el PDF. Puedes descargarlo y subir una copia firmada.';ready();}
 }

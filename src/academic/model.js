@@ -84,6 +84,24 @@ async function listActivities(semester, professorId = null) {
     return Promise.all(rows.map((row) => findActivity(row.id)));
   });
 }
+async function signedDrafts(semester,professorId=null) {
+  return withDemoFallback(async () => {
+    const [rows]=await db.execute(`SELECT a.id FROM complementary_activities a
+      JOIN activity_versions v ON v.activity_id=a.id AND v.delivery_state='prepared' AND v.prepared_revision=a.revision
+      JOIN document_signatures d ON d.activity_version_id=v.id AND d.signer_role='professor'
+      WHERE a.semester=? AND a.status='draft' ${professorId===null ? '' : 'AND a.professor_id=?'}
+      AND v.id=(SELECT MAX(latest.id) FROM activity_versions latest WHERE latest.activity_id=a.id)`,professorId===null ? [semester] : [semester,professorId]);
+    return rows.map((row) => row.id);
+  },async () => {
+    const ids=[];
+    for (const activity of await listActivities(semester,professorId)) {
+      const latest=(await versions(activity.id))[0];
+      if (activity.status==='draft' && latest?.delivery_state==='prepared' && latest.prepared_revision===activity.revision
+        && (await require('./signatureModel').list('activity',latest.id)).some((row) => row.signer_role==='professor')) ids.push(activity.id);
+    }
+    return ids;
+  });
+}
 async function createActivity(row) {
   return withDemoFallback(async () => {
     const [result]=await db.execute(`INSERT INTO complementary_activities
@@ -177,5 +195,5 @@ async function reopen(id) {
   });
 }
 module.exports = { grades,gradeCounts,gradeSummary,addGrade:(row) => insertFile('grade_sheet_versions','assignment_id',row),
-  findActivity,listActivities,createActivity,saveDraft,addEvidenceBatch,evidence,versions,
+  findActivity,listActivities,signedDrafts,createActivity,saveDraft,addEvidenceBatch,evidence,versions,
   submit:(id,revision,row) => saveVersion(id,revision,row),prepare:(id,revision,row) => saveVersion(id,revision,row,true),publishPrepared,reopen,metadata };

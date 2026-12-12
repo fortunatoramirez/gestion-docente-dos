@@ -1,0 +1,6 @@
+<section class="academic-pdf-preview" data-pdf-preview data-document-url="<%= urlFor(pdfPath) %>" data-pdf-vendor="<%= urlFor('/vendor/pdfjs/') %>" aria-label="Vista previa del documento" aria-busy="true">
+  <div class="academic-tools pdf-preview-toolbar"><label>Página<select data-pdf-page disabled><option value="1">Cargando…</option></select></label><label>Zoom<select data-pdf-zoom disabled><option value="fit">Ajustar al ancho</option><% [75,100,125,150,200].forEach((zoom) => { %><option value="<%= zoom/100 %>"><%= zoom %> %</option><% }) %></select></label><span class="muted" data-pdf-status role="status">Cargando vista previa…</span></div>
+  <div class="pdf-preview-scroll" data-pdf-scroll><canvas aria-label="Página del documento"></canvas></div>
+  <p class="academic-error" data-pdf-error hidden role="alert"><a href="<%= urlFor(pdfPath) %>" target="_blank" rel="noopener">Abrir PDF en el navegador</a></p>
+  <noscript><a href="<%= urlFor(pdfPath) %>" target="_blank" rel="noopener">Ver PDF</a></noscript>
+</section>

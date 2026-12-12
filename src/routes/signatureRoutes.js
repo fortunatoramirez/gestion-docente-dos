@@ -44,6 +44,14 @@ router.get('/:kind/:version',handle(async (req,res) => {
     returnPath:req.signatureReturn,sourceHash:digest(bytes),sourceId:req.signatureRows.at(-1)?.id || 0,info,
     signaturePath:'/firmas/'+req.params.kind+'/'+req.params.version,csrf:req.session.signatureCsrf,saved:req.query.guardado==='1',uploaded:req.query.cargado==='1'});
 }));
+router.get('/:kind/:version/vista-previa',handle(async (req,res) => {
+  const selected=req.query.original==='1' ? req.signatureDoc : req.query.firma ? req.signatureRows.find((row) => row.id===Number(req.query.firma)) : req.signatureSource;
+  if (!selected) throw fail('Documento no disponible.',404);
+  const suffix=req.query.original==='1' ? '?original=1' : req.query.firma ? '?firma='+selected.id : '';
+  return res.render('academic-preview.html',{title:req.signatureDoc.activity_id ? 'Vista previa del reporte' : 'Vista previa de la sábana',
+    doc:req.signatureDoc,file:selected,role:req.signatureRole,returnPath:req.signatureReturn,
+    signaturePath:'/firmas/'+req.params.kind+'/'+req.params.version,pdfPath:'/firmas/'+req.params.kind+'/'+req.params.version+'/documento'+suffix});
+}));
 router.get('/:kind/:version/documento',handle(async (req,res) => {
   const file=req.query.original==='1' ? req.signatureDoc : req.query.firma ? req.signatureRows.find((row) => row.id===Number(req.query.firma)) : req.signatureSource;
   if (!file) throw fail('Documento no disponible.',404);

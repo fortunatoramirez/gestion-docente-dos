@@ -22,6 +22,23 @@ delivery may the department head sign. Text or evidence changes invalidate the
 prepared snapshot; its PDF and signatures remain available as undelivered history.
 Existing submitted reports remain delivered; no historic PDF or filename changes.
 
+New report signature blocks use given names followed by surnames, retaining the
+catalog's original full_name for identities and the report header. Snapshots
+freeze professor_signature_name/head_signature_name. Unsigned older prepared
+PDFs are refreshed when preparing a signature; previously signed PDFs are never
+rewritten or regenerated just to change their printed names.
+
+Vista previa opens the actual latest signed copy in an authenticated PDF.js
+reader with page/zoom controls, without a browser download. Original and each
+signed historical copy also have a read-only preview. It shares the same access
+checks and PDF endpoint as signing, without granting any write permissions.
+
+After signing a prepared report, a persistent delivery reminder and Enviar
+reporte firmado action remain visible until delivery. The activities list marks
+it Firmado, falta enviar. This is separate from storage: a Drive-backed signed
+copy is already backed up when the signature is saved; only final submission
+marks the report delivered. Delivery reuses the exact signed PDF.
+
 These are visual signatures and user attestations, not certificate-based digital
 signatures or verification of externally supplied signatures. Each signer must
 confirm their own signature from their authenticated account. Only the assignment

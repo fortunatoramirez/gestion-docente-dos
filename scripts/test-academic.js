@@ -264,6 +264,11 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     assert.deepEqual(await storage.read(chain[1]),externalBytes,'Uploaded signed PDFs remain byte-for-byte intact');
     assert.deepEqual(await storage.read(version),activityOriginal,'Original unsigned version is not changed');
     assert.deepEqual(await storage.read(professorSignature),originalSigned,'Professor signed copy is retained after head signs');
+    assert.equal((await request(route+'/vista-previa',teacher)).status,200);
+    assert.equal((await request(route+'/vista-previa',admin)).status,200);
+    assert.equal((await request(route+'/vista-previa',head)).status,404,'An ordinary teacher cannot preview another dossier');
+    assert.equal((await request(route+'/vista-previa?firma=999999',teacher)).status,404);
+    assert.deepEqual(Buffer.from(await (await request(route+'/documento',teacher)).arrayBuffer()),externalBytes,'Preview serves the latest signed copy without rewriting');
     assert.equal((await request(activityPath+'/corregir',teacher,{})).status,302);
     assert.equal((await request(route,teacher)).status,200,'Signed historical copies remain available during correction');
     assert.equal((await request(activityPath,teacher,{...fields,action:'submit',revision:String(await currentRevision())})).status,302);
@@ -291,11 +296,19 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     assert.equal((await request(preparedPath,teacher,form)).headers.get('location'),prefix+draftPath+'?firmado=1');
     assert.equal((await model.findActivity(draftId)).status,'draft');
     let htmlDraft=await (await request(draftPath,teacher)).text();assert(htmlDraft.includes('Reporte pendiente de entrega'));assert(!htmlDraft.includes('<h2>Reportes entregados</h2>'));
+    assert(htmlDraft.includes('Firmado, falta enviar el reporte.'));assert(htmlDraft.includes('Enviar reporte firmado'));
+    assert((await model.signedDrafts('2026-3',teacher.id)).includes(draftId));
+    assert((await (await request('/actividades',teacher)).text()).includes('Firmado, falta enviar'));
+    const legacy=JSON.parse(prepared.snapshot_json);delete legacy.signature_name_order;
+    if (sql) await connection.execute('UPDATE activity_versions SET snapshot_json=? WHERE id=?',[JSON.stringify(legacy),prepared.id]);
+    else prepared.snapshot_json=JSON.stringify(legacy);
     assert.equal((await sendDraft('submit')).status,302);
     draft=await model.findActivity(draftId);assert.equal(draft.status,'submitted');
     assert.equal((await model.versions(draftId)).length,1,'Delivery publishes the exact already signed PDF without regeneration');
     assert.equal((await model.versions(draftId))[0].delivery_state,'submitted');
     assert.deepEqual(await storage.read(prepared),preparedBytes);
+    assert(!(await model.signedDrafts('2026-3',teacher.id)).includes(draftId));
+    assert(!(await (await request(draftPath,teacher)).text()).includes('Firmado, falta enviar el reporte.'));
     assert.equal(signatures.nextRole(await signatures.context('activity',prepared.id),await signatures.list('activity',prepared.id),other.id,await Department.getHead()),'head');
     assert.equal((await request(draftPath+'/corregir',teacher,{})).status,302);draft=await model.findActivity(draftId);
     await sendDraft('sign');draft=await model.findActivity(draftId);const pending=(await model.versions(draftId))[0];
@@ -305,6 +318,14 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     htmlDraft=await (await request(draftPath,teacher)).text();assert(htmlDraft.includes('Versiones para firma anteriores'));
     assert.equal((await sendDraft('sign',changed)).status,302);assert.equal((await model.versions(draftId)).length,3);
     assert.equal((await signatures.list('activity',(await model.versions(draftId))[0].id)).length,0);
+    draft=await model.findActivity(draftId);
+    const unsignedLegacy=(await model.versions(draftId))[0],legacySnapshot=JSON.parse(unsignedLegacy.snapshot_json),legacyBytes=await storage.read(unsignedLegacy);
+    delete legacySnapshot.signature_name_order;
+    if (sql) await connection.execute('UPDATE activity_versions SET snapshot_json=? WHERE id=?',[JSON.stringify(legacySnapshot),unsignedLegacy.id]);
+    else unsignedLegacy.snapshot_json=JSON.stringify(legacySnapshot);
+    assert.equal((await sendDraft('sign',changed)).status,302);
+    const refreshed=(await model.versions(draftId))[0];assert.notEqual(refreshed.id,unsignedLegacy.id);assert.equal(JSON.parse(refreshed.snapshot_json).signature_name_order,'given_first');
+    assert.deepEqual(await storage.read(unsignedLegacy),legacyBytes,'Unsigned legacy PDFs are versioned rather than overwritten');
     if (sql) await require('./migrate-signatures')();
   });
   await t.test('cambio de semestre durante una carga y consulta histórica protegida',async () => {

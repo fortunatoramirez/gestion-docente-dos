@@ -38,6 +38,15 @@
 .academic-document-status .status-chip { white-space:normal; }
 .academic-document-actions a { min-height:44px; text-align:center; }
 .academic-main .form-actions { flex-wrap:wrap; }
+.academic-main .notice-warning { background:#fff4d2; border:1px solid #dcb652; color:#634a13; }
+.delivery-reminder { display:grid; gap:10px; margin:20px 0; padding:18px; }
+.delivery-reminder p { margin:0; line-height:1.5; }
+.delivery-reminder .primary-button { justify-self:start; }
+.academic-pdf-preview { margin-top:20px; min-width:0; }
+.pdf-preview-toolbar { margin:14px 0; gap:12px 20px; }
+.pdf-preview-toolbar label { width:170px; }
+.pdf-preview-scroll { width:100%; min-height:220px; max-height:80vh; overflow:auto; background:#eef3f7; padding:12px; border:1px solid var(--line); }
+.pdf-preview-scroll canvas { display:block; background:#fff; max-width:none; margin:0 auto; }
 @media (max-width:560px) {
   .academic-document-actions { display:grid; grid-template-columns:minmax(0,1fr); }
   .academic-document-actions a { width:100%; }
