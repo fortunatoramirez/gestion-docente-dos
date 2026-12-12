@@ -1,0 +1,29 @@
+<%- include('partials/head.html', { title }) %>
+<body class="app-screen"><div class="layout academic-layout"><main class="academic-main">
+  <header class="page-header"><div><p class="eyebrow">Actividades Complementarias · <%= activity.semester %></p><h1><%= activity.project_name %></h1></div><a class="ghost-button" href="<%= urlFor(academicActor.review && !editable && !canReopen ? '/actividades/departamento' : '/actividades') %>">Volver</a></header>
+  <p class="academic-context"><strong><%= activity.full_name %></strong> · <%= activity.employee_number %><br><%= periodLabel %></p>
+  <% if (saved) { %><div class="notice notice-success" role="status"><%= activity.status==='submitted' ? 'Reporte final entregado y PDF guardado.' : 'Cambios guardados.' %></div><% } %>
+  <p><span class="status-chip <%= activity.status==='submitted' ? 'status-on' : 'status-warning' %>"><%= activity.status==='submitted' ? 'Entregado' : 'Borrador' %></span></p>
+  <% if (versions.length) { %><a class="primary-button" href="<%= urlFor('/actividades/'+activity.id+'/pdf/'+versions[0].id) %>">Descargar PDF · Versión <%= versions[0].version_number %></a><% } %>
+  <% if (canReopen) { %><form class="academic-correction" action="<%= urlFor('/actividades/'+activity.id+'/corregir') %>" method="post" data-academic-form><button class="ghost-button" type="submit">Preparar corrección</button></form><% } %>
+  <section class="academic-section"><h2>Reporte final</h2>
+    <form action="<%= urlFor('/actividades/'+activity.id) %>" method="post" data-academic-form data-activity-report data-busy-message="Guardando el reporte y generando su PDF institucional.">
+      <input type="hidden" name="revision" value="<%= activity.revision %>">
+      <label class="academic-progress">Porcentaje de avance<input type="number" name="progress" min="0" max="100" step="1" value="<%= activity.progress %>" required <%= editable ? '' : 'readonly' %>></label>
+      <div class="academic-fields"><% [['objective','Objetivo'],['description','Descripción'],['goals','Metas'],['activities','Actividades'],['conclusions','Conclusiones']].forEach(([field,label]) => { %>
+        <label><%= label %><textarea name="<%= field %>" rows="5" maxlength="5000" <%= editable ? '' : 'readonly' %>><%= activity[field] %></textarea></label>
+      <% }) %></div>
+      <% if (editable) { %><div class="form-actions"><button class="ghost-button" type="submit" name="action" value="draft">Guardar borrador</button><button class="primary-button" type="submit" name="action" value="submit">Entregar reporte final</button></div><% } %>
+    </form>
+  </section>
+  <section class="academic-section" id="evidencias"><h2>Evidencias</h2>
+    <% if (!evidence.length) { %><p class="muted">Sin evidencias adjuntas.</p><% } %>
+    <ul class="academic-files"><% evidence.forEach((file) => { %><li><div><a href="<%= urlFor('/actividades/'+activity.id+'/evidencias/'+file.id) %>"><%= file.original_name %></a><small><%= new Date(file.created_at).toLocaleString('es-MX',{ timeZone:'America/Tijuana' }) %> · <%= (Number(file.size_bytes)/1024/1024).toFixed(2) %> MB</small></div></li><% }) %></ul>
+    <% if (editable) { %><form action="<%= urlFor('/actividades/'+activity.id+'/evidencias') %>" method="post" enctype="multipart/form-data" data-academic-form data-busy-message="Subiendo las evidencias de la actividad.">
+      <input type="hidden" name="token" value="<%= token() %>">
+      <label class="academic-drop" data-academic-drop data-max-files="<%= maxFiles %>" data-max-mb="<%= maxUpload %>"><span>Agregar evidencias</span><input type="file" name="files" multiple required><small>Hasta <%= maxFiles %> archivos por carga · <%= maxUpload %> MB por archivo</small></label>
+      <ul class="academic-pending" data-pending-files></ul><p class="academic-error" data-file-error role="alert"></p><button class="primary-button" type="submit">Subir evidencias</button>
+    </form><% } %>
+  </section>
+  <% if (versions.length) { %><section class="academic-section"><h2>PDF entregados</h2><ol class="academic-files"><% versions.forEach((file) => { %><li><div><a href="<%= urlFor('/actividades/'+activity.id+'/pdf/'+file.id) %>">Versión <%= file.version_number %> · <%= file.original_name %></a><small><%= new Date(file.created_at).toLocaleString('es-MX',{ timeZone:'America/Tijuana' }) %></small></div></li><% }) %></ol></section><% } %>
+</main><%- include('partials/academic-sidebar.html') %></div><%- include('partials/academic-overlay.html') %></body></html>

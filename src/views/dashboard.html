@@ -11,6 +11,7 @@
       </div>
 
       <nav class="subject-nav" aria-label="Materias">
+        <a href="<%= urlFor('/actividades') %>"><span>Actividades Complementarias</span><small>Reportes finales y evidencias</small></a>
         <a href="<%= urlFor('/perfil') %>">
           <span>Mi perfil</span>
           <small>Contraseña</small>
@@ -61,7 +62,7 @@
         </section>
       <% } %>
 
-      <section class="matrix" aria-label="Estado de reportes">
+      <section class="matrix matrix-with-grades" aria-label="Estado de reportes">
         <div class="matrix-row matrix-head">
           <span>Materia</span>
           <span>Grupo</span>
@@ -71,6 +72,7 @@
           %>
             <span class="report-column<%= completed ? ' report-column-complete' : '' %>" aria-label="<%= reportName %><%= completed ? ': todos los reportes enviados' : '' %>"><%= reportName %></span>
           <% }) %>
+          <span class="report-column<%= assignments.length && assignments.every((assignment) => assignment.grade_sheet_files > 0) ? ' report-column-complete' : '' %>">Sábana de<br>calificaciones</span>
         </div>
 
         <% assignments.forEach((assignment) => { %>
@@ -93,6 +95,10 @@
                 <small><%= reportName %> · <%= files || 0 %> archivos</small>
               </a>
             <% }) %>
+            <a class="report-pill report-column <%= assignment.grade_sheet_files ? 'status-submitted' : 'status-empty' %>" href="<%= urlFor('/sabanas/materias/' + assignment.id) %>">
+              <span><%= assignment.grade_sheet_files ? 'Cargada' : 'Subir PDF' %></span>
+              <small>Sábana · <%= assignment.grade_sheet_files || 0 %> <%= assignment.grade_sheet_files === 1 ? 'versión' : 'versiones' %></small>
+            </a>
           </article>
         <% }) %>
       </section>

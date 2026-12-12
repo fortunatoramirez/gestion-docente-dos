@@ -1,0 +1,20 @@
+<%- include('partials/head.html', { title }) %>
+<body class="app-screen"><div class="layout academic-layout"><main class="academic-main">
+  <header class="page-header"><div><p class="eyebrow"><%= department ? 'Departamento' : 'Mis reportes finales' %> · <%= code %></p><h1>Actividades Complementarias</h1></div></header>
+  <% if (academicActor.review) { %><form class="academic-tools" method="get" action="<%= urlFor(department ? '/actividades/departamento' : '/actividades') %>"><label>Semestre<select name="semestre"><% semesters.forEach((semester) => { %><option value="<%= semester.code %>" <%= semester.code===code ? 'selected' : '' %>><%= semester.code %><%= semester.is_current ? ' (actual)' : '' %></option><% }) %></select></label><button class="ghost-button" type="submit">Consultar</button></form><% } %>
+  <% if (!department && current) { %>
+    <details class="academic-section" <%= !rows.length ? 'open' : '' %>><summary>Nuevo reporte final</summary>
+      <form class="academic-tools academic-create" action="<%= urlFor('/actividades') %>" method="post" data-academic-form>
+        <label>Actividad<select name="activity_code" required data-activity-select><option value="">Selecciona una actividad</option><% catalog.forEach(([code,name]) => { %><option value="<%= code %>"><%= code %> - <%= name %></option><% }) %><option value="otro">Otro</option></select></label>
+        <label data-other-activity hidden>Nombre del proyecto<input name="project_name" maxlength="220" disabled></label>
+        <button class="primary-button" type="submit">Crear reporte</button>
+      </form>
+    </details>
+  <% } %>
+  <section class="academic-section"><h2><%= department ? 'Reportes del departamento' : 'Mis actividades' %></h2>
+    <div class="table-scroll"><table class="data-table"><thead><tr><% if (department) { %><th>Profesor</th><% } %><th>Actividad</th><th>Avance</th><th>Estado</th><th></th></tr></thead><tbody>
+      <% rows.forEach((row) => { %><tr><% if (department) { %><td><%= row.full_name %><small><%= row.employee_number %></small></td><% } %><td><strong><%= row.project_name %></strong><small><%= row.activity_code %></small></td><td><%= row.progress %>%</td><td><span class="status-chip <%= row.status==='submitted' ? 'status-on' : 'status-warning' %>"><%= row.status==='submitted' ? 'Entregado' : 'Borrador' %></span></td><td><a class="table-link" href="<%= urlFor('/actividades/'+row.id) %>">Abrir</a></td></tr><% }) %>
+      <% if (!rows.length) { %><tr><td colspan="5">Sin reportes de actividades complementarias en este semestre.</td></tr><% } %>
+    </tbody></table></div>
+  </section>
+</main><%- include('partials/academic-sidebar.html') %></div><%- include('partials/academic-overlay.html') %></body></html>

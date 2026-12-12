@@ -12,6 +12,7 @@
 
       <nav class="subject-nav" aria-label="Perfil">
         <% if (!passwordChangeRequired) { %>
+          <a href="<%= urlFor('/actividades') %>"><span>Actividades Complementarias</span><small>Reportes finales y evidencias</small></a>
           <a href="<%= urlFor('/dashboard') %>">
             <span>Tablero docente</span>
             <small>Reportes</small>

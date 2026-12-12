@@ -4,6 +4,11 @@
     <div><strong><%= professor.full_name %></strong><span><%= professor.employee_number %></span></div>
   </div>
   <nav class="subject-nav" aria-label="Evaluación departamental">
+    <a href="<%= urlFor('/actividades') %>"><span>Actividades Complementarias</span><small>Mis reportes finales</small></a>
+    <% if (departmentActor.admin || departmentActor.head) { %>
+      <a href="<%= urlFor('/actividades/departamento') %>"><span>Actividades del departamento</span><small>Consulta de reportes</small></a>
+      <a href="<%= urlFor('/sabanas') %>"><span>Sábanas de calificaciones</span><small>Materias y versiones PDF</small></a>
+    <% } %>
     <a href="<%= urlFor('/perfil') %>"><span>Mi perfil</span><small>Contraseña</small></a>
     <a href="<%= urlFor('/dashboard') %>"><span>Tablero docente</span><small>Materias y reportes</small></a>
     <a href="<%= urlFor('/evaluacion/mi-expediente') %>"><span>Mi expediente</span><small>Actividades de tiempo completo</small></a>

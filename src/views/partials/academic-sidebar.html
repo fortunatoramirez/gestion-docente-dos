@@ -1,0 +1,16 @@
+<aside class="sidebar academic-sidebar">
+  <div class="sidebar-brand"><span class="brand-mark">GD</span><div><strong><%= professor.full_name %></strong><span><%= professor.employee_number %></span></div></div>
+  <nav class="subject-nav" aria-label="Gestión docente">
+    <a href="<%= urlFor('/dashboard') %>"><span>Tablero docente</span><small>Materias y reportes</small></a>
+    <a href="<%= urlFor('/actividades') %>"><span>Actividades Complementarias</span><small>Mis reportes finales</small></a>
+    <a href="<%= urlFor('/sabanas') %>"><span>Sábanas de calificaciones</span><small>Archivos PDF y versiones</small></a>
+    <a href="<%= urlFor('/evaluacion') %>"><span>Evaluación departamental</span><small>Expedientes y comprobantes</small></a>
+    <% if (academicActor.review) { %><a href="<%= urlFor('/actividades/departamento') %>"><span>Actividades del departamento</span><small>Consulta de reportes</small></a><% } %>
+    <% if (academicActor.admin) { %>
+      <a href="<%= urlFor('/admin/configuracion') %>"><span>Configuración</span><small>Periodos de los semestres</small></a>
+      <a href="<%= urlFor('/admin') %>"><span>Administración</span><small>Profesores y materias</small></a>
+    <% } %>
+    <a href="<%= urlFor('/perfil') %>"><span>Mi perfil</span><small>Contraseña</small></a>
+  </nav>
+  <form action="<%= urlFor('/logout') %>" method="post"><button class="ghost-button sidebar-logout" type="submit">Salir</button></form>
+</aside>

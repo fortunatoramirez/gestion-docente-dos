@@ -10,4 +10,8 @@
     <link rel="stylesheet" href="<%= urlFor('/css/department.css') %>">
   <% } %>
   <script src="<%= urlFor('/js/app.js') %>" defer></script>
+  <% if (typeof academicPage !== 'undefined' && academicPage) { %>
+    <link rel="stylesheet" href="<%= urlFor('/css/academic.css') %>">
+    <script src="<%= urlFor('/js/academic.js') %>" defer></script>
+  <% } %>
 </head>

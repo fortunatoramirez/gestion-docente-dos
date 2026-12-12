@@ -1,0 +1,235 @@
+const express = require('express');
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { requireAuth,requirePasswordReady,requireAdmin,isAdminProfessor } = require('../middleware/auth');
+const Assignment = require('../models/assignmentModel');
+const Semester = require('../models/semesterModel');
+const Department = require('../department/model');
+const model = require('../academic/model');
+const storage = require('../academic/storage');
+const pdf = require('../academic/pdf');
+const withLock = require('../academic/lock');
+const { periodText,validatePeriod,dateOnly } = require('../academic/period');
+const { gradeUpload,evidenceUpload,cleanup } = require('../academic/upload');
+const { tempUploadRoot } = require('../config/paths');
+const { MAX_UPLOAD_MB,MAX_FILES_PER_UPLOAD_FIELD } = require('../utils/uploadLimits');
+const catalog = require('../../data/complementary-activities.json');
+const router = express.Router();
+const handle = (fn) => (req,res,next) => Promise.resolve(fn(req,res,next)).catch(next);
+const fail = (message,status=422) => Object.assign(new Error(message), { status });
+const missing = () => fail('No se encontró esta entrega o no tienes acceso a ella.',404);
+const uuid = (value) => typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+const number = (value) => /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value)) ? Number(value) : 0;
+const textFields = ['objective','description','goals','activities','conclusions'];
+
+router.use((req,res,next) => ['/sabanas','/actividades','/admin/configuracion'].some((prefix) => req.path===prefix || req.path.startsWith(prefix+'/')) ? next() : next('router'));
+router.use(requireAuth,requirePasswordReady,handle(async (req,res,next) => {
+  req.semester=await Semester.current();
+  const head=await Department.getHead();
+  req.academicActor={ admin:isAdminProfessor(req.session.professor),head:Boolean(head?.active && head.id===req.session.professor.id) };
+  req.academicActor.review=req.academicActor.admin || req.academicActor.head;
+  res.locals.academicActor=req.academicActor;
+  res.locals.academicPage=true;
+  res.locals.maxUpload=MAX_UPLOAD_MB;
+  res.locals.maxFiles=MAX_FILES_PER_UPLOAD_FIELD;
+  res.locals.token=crypto.randomUUID;
+  res.locals.dateOnly=dateOnly;
+  res.set('Cache-Control','private, no-store');
+  return next();
+}));
+
+async function selectedSemester(req) {
+  const code=String(req.query.semestre || req.semester.code);
+  if (code!==req.semester.code && !req.academicActor.review) throw missing();
+  const semesters=await Semester.listAll();
+  if (!semesters.some((semester) => semester.code===code)) throw missing();
+  return { code,semesters };
+}
+async function gradeAssignment(req,res,next) {
+  const id=number(req.params.id);
+  if (!id) throw missing();
+  const assignment=req.academicActor.review ? await Assignment.findDetailAdmin(id)
+    : await Assignment.findByIdForProfessor(id,req.session.professor.id);
+  if (!assignment) throw missing();
+  req.assignment=assignment;
+  req.gradeOwner=Boolean(await Assignment.findByIdForProfessor(id,req.session.professor.id));
+  return next();
+}
+router.get('/sabanas',handle(async (req,res) => {
+  const { code,semesters }=await selectedSemester(req);
+  const rows=req.academicActor.review ? (await Assignment.listAllAdmin()).filter((row) => row.semester===code)
+    : await Assignment.listForProfessor(req.session.professor.id);
+  return res.render('academic-grades.html',{ title:'Sábanas de calificaciones',overview:true,rows,counts:await model.gradeCounts(),code,semesters });
+}));
+router.use('/sabanas/materias/:id',handle(gradeAssignment));
+router.get('/sabanas/materias/:id',handle(async (req,res) => res.render('academic-grades.html',{
+  title:'Sábana de calificaciones',overview:false,assignment:req.assignment,versions:await model.grades(req.assignment.id),canUpload:req.gradeOwner,saved:req.query.guardado==='1'
+})));
+router.post('/sabanas/materias/:id', (req,res,next) => req.gradeOwner ? next() : next(fail('Solo el profesor de la materia puede subir su sábana.',403)), gradeUpload, handle(async (req,res) => {
+  let stored;
+  try {
+    if (!uuid(req.body.token) || req.files?.length!==1) throw fail('Selecciona un PDF y vuelve a intentar la carga.');
+    const file=req.files[0];
+    if (!file.size || file.originalname.length>255 || /[\x00-\x1f\x7f]/.test(file.originalname)) throw fail('El nombre o el contenido del archivo no es válido.');
+    try { await pdf.validatePdf(file); } catch (error) { throw fail(error.message); }
+    await withLock('grade-'+req.assignment.id,async () => {
+      if ((await model.grades(req.assignment.id)).some((row) => row.upload_token===req.body.token)) return;
+      stored=await storage.store('grade',req.assignment,file);
+      await model.addGrade({ assignment_id:req.assignment.id,upload_token:req.body.token,...stored });
+      stored=null;
+    });
+    req.session.reportSuccessMessage=`Sábana de calificaciones guardada: ${req.assignment.subject_name} (${req.assignment.group_code}). Se conservaron las versiones anteriores.`;
+    return res.redirect('/dashboard');
+  } catch (error) { if (stored) await storage.remove(stored); throw error; }
+  finally { await cleanup(req.files || []); }
+}));
+router.get('/sabanas/materias/:id/versiones/:version',handle(async (req,res) => {
+  const file=(await model.grades(req.assignment.id)).find((row) => row.id===number(req.params.version));
+  if (!file) throw missing();
+  return storage.download(file,res);
+}));
+
+router.get('/actividades',handle(async (req,res) => {
+  const { code,semesters }=await selectedSemester(req);
+  return res.render('academic-activities.html',{ title:'Actividades Complementarias',department:false,rows:await model.listActivities(code,req.session.professor.id),catalog,code,semesters,current:code===req.semester.code,error:null });
+}));
+router.get('/actividades/departamento',handle(async (req,res) => {
+  if (!req.academicActor.review) throw fail('No tienes acceso a las actividades del departamento.',403);
+  const { code,semesters }=await selectedSemester(req);
+  return res.render('academic-activities.html',{ title:'Actividades Complementarias',department:true,rows:await model.listActivities(code),catalog,code,semesters,current:code===req.semester.code,error:null });
+}));
+router.post('/actividades',handle(async (req,res) => {
+  const code=String(req.body.activity_code || '');
+  const selected=catalog.find(([key]) => key===code);
+  const name=selected?.[1] || (code==='otro' ? String(req.body.project_name || '').trim() : '');
+  if (!name || name.length>220 || /[\x00-\x1f\x7f]/.test(name)) throw fail('Selecciona una actividad o escribe su nombre en Otro (hasta 220 caracteres).');
+  const key=selected ? code : 'otro_'+crypto.createHash('sha256').update(name.normalize('NFKC').toLocaleLowerCase('es-MX')).digest('hex');
+  const id=await model.createActivity({ professor_id:req.session.professor.id,semester:req.semester.code,activity_code:code,activity_key:key,project_name:name });
+  return res.redirect('/actividades/'+id);
+}));
+router.use('/actividades/:id',handle(async (req,res,next) => {
+  const activity=await model.findActivity(number(req.params.id));
+  if (!activity) throw missing();
+  req.activity=activity;
+  req.activityOwner=activity.professor_id===req.session.professor.id && activity.semester===req.semester.code;
+  if (!req.activityOwner && !req.academicActor.review) throw missing();
+  if (!['GET','HEAD'].includes(req.method) && !req.activityOwner) throw fail('Solo el profesor puede modificar sus actividades del semestre actual.',403);
+  return next();
+}));
+async function activityView(req,res) {
+  const versions=await model.versions(req.activity.id);
+  const frozen=req.activity.status==='submitted' && versions[0] ? JSON.parse(versions[0].snapshot_json) : null;
+  return res.render('academic-activity.html',{
+    title:req.activity.project_name,activity:req.activity,evidence:await model.evidence(req.activity.id),versions,
+    editable:req.activityOwner && req.activity.status==='draft',canReopen:req.activityOwner && req.activity.status==='submitted',
+    periodLabel:frozen?.period || periodText(await Semester.findByCode(req.activity.semester)),saved:req.query.guardado==='1'
+  });
+}
+router.get('/actividades/:id',handle(activityView));
+function formData(body,required) {
+  const data={};
+  const progress=String(body.progress ?? '');
+  if (!/^\d{1,3}$/.test(progress) || Number(progress)>100) throw fail('El porcentaje de avance debe ser un número entero entre 0 y 100.');
+  data.progress=Number(progress);
+  for (const field of textFields) {
+    data[field]=String(body[field] || '').trim();
+    if (/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(data[field])) throw fail('El texto contiene caracteres no válidos. Revisa los campos del reporte.');
+    if (data[field].length>5000 || (required && !data[field])) throw fail('Completa objetivo, descripción, metas, actividades y conclusiones (hasta 5000 caracteres por campo).');
+  }
+  return data;
+}
+router.post('/actividades/:id',handle(async (req,res) => {
+  if (!['draft','submit'].includes(req.body.action) || !/^\d+$/.test(String(req.body.revision))) throw fail('Vuelve a abrir el reporte antes de guardarlo.');
+  const data=formData(req.body,req.body.action==='submit');
+  let stored;
+  let generated;
+  try {
+    await withLock('activity-'+req.activity.id,async () => {
+      const head=req.body.action==='submit' ? await Department.getHead() : null;
+      if (req.body.action==='submit' && !head?.active) throw fail('El administrador debe designar al jefe de departamento antes de entregar el reporte final. Puedes guardar un borrador.');
+      await model.saveDraft(req.activity.id,Number(req.body.revision),data);
+      if (req.body.action!=='submit') return;
+      const activity=await model.findActivity(req.activity.id);
+      const evidence=await model.evidence(activity.id);
+      const previous=await model.versions(activity.id);
+      const version=previous.length+1;
+      const semester=await Semester.findByCode(activity.semester);
+      const snapshot={ professor_name:activity.full_name,head_name:head.full_name,project_name:activity.project_name,period:periodText(semester),
+        progress:data.progress,...data,semester:activity.semester,period_start:dateOnly(semester.period_start),period_end:dateOnly(semester.period_end),
+        attachments:evidence.map((file,index) => `${index+1}. ${file.original_name}`).join('\n') || 'Sin documentos anexados.',
+        evidence:evidence.map((file) => ({ id:file.id,name:file.original_name })),submitted_at:new Date().toISOString() };
+      try {
+        const bytes=await pdf.createPdf(snapshot);
+        generated=path.join(tempUploadRoot,'activity-'+crypto.randomUUID()+'.pdf');
+        await fs.writeFile(generated,bytes);
+        const name=`${activity.activity_code}_reporte_final_v${version}.pdf`;
+        stored=await storage.store('pdf',activity,{ path:generated,originalname:name,mimetype:'application/pdf',size:bytes.length });
+        await model.submit(activity.id,activity.revision,{ version_number:version,snapshot_json:JSON.stringify(snapshot),...stored });
+        stored=null;
+      } catch (error) {
+        if (stored) { await storage.remove(stored); stored=null; }
+        if (error.status===409) throw error;
+        throw fail('El borrador quedó guardado, pero no fue posible generar o guardar el PDF. Abre de nuevo el reporte e intenta entregarlo.',503);
+      }
+    });
+    if (req.body.action==='draft' && req.get('Accept')==='application/json') {
+      return res.json({ revision:(await model.findActivity(req.activity.id)).revision });
+    }
+    return res.redirect('/actividades/'+req.activity.id+'?guardado=1');
+  } finally { if (generated) await fs.rm(generated,{ force:true }).catch(() => {}); }
+}));
+router.post('/actividades/:id/corregir',handle(async (req,res) => {
+  await withLock('activity-'+req.activity.id,() => model.reopen(req.activity.id));
+  return res.redirect('/actividades/'+req.activity.id);
+}));
+router.post('/actividades/:id/evidencias',(req,res,next) => req.activity.status==='draft' ? next() : next(fail('Prepara una corrección antes de agregar evidencias a un reporte entregado.',409)),evidenceUpload,handle(async (req,res) => {
+  const stored=[];
+  try {
+    if (!uuid(req.body.token) || !req.files?.length) throw fail('Selecciona al menos un archivo.');
+    if (req.files.some((file) => !file.size || file.originalname.length>255 || /[\x00-\x1f\x7f]/.test(file.originalname))) throw fail('Revisa los nombres y el contenido de los archivos seleccionados.');
+    await withLock('activity-'+req.activity.id,async () => {
+      const old=await model.evidence(req.activity.id);
+      const rows=[];
+      for (let index=0;index<req.files.length;index++) {
+        const token=crypto.createHash('sha256').update(req.body.token+':'+index).digest('hex').slice(0,36);
+        if (old.some((file) => file.upload_token===token)) continue;
+        const file=await storage.store('evidence',req.activity,req.files[index]);
+        stored.push(file); rows.push({ activity_id:req.activity.id,upload_token:token,...file });
+      }
+      if (rows.length) await model.addEvidenceBatch(req.activity.id,rows);
+      stored.length=0;
+    });
+    return res.redirect('/actividades/'+req.activity.id+'?guardado=1#evidencias');
+  } catch (error) { for (const file of stored) await storage.remove(file); throw error; }
+  finally { await cleanup(req.files || []); }
+}));
+router.get('/actividades/:id/evidencias/:file',handle(async (req,res) => {
+  const file=(await model.evidence(req.activity.id)).find((row) => row.id===number(req.params.file));
+  if (!file) throw missing(); return storage.download(file,res);
+}));
+router.get('/actividades/:id/pdf/:version',handle(async (req,res) => {
+  const file=(await model.versions(req.activity.id)).find((row) => row.id===number(req.params.version));
+  if (!file) throw missing(); return storage.download(file,res);
+}));
+
+async function renderSettings(req,res,error=null,values=null) {
+  const semesters=await Semester.listAll();
+  const code=String(req.query.semestre || req.params.code || req.semester.code);
+  const semester=semesters.find((row) => row.code===code);
+  if (!semester) throw missing();
+  return res.render('academic-settings.html',{ title:'Configuración de semestres',semesters,semester:{ ...semester,...values },error,saved:req.query.guardado==='1' });
+}
+router.get('/admin/configuracion',requireAdmin,handle((req,res) => renderSettings(req,res)));
+router.post('/admin/configuracion/semestres/:code',requireAdmin,handle(async (req,res) => {
+  if (!(await Semester.listAll()).some((row) => row.code===req.params.code)) throw missing();
+  let period;
+  try { period=validatePeriod(req.body); } catch (error) { res.status(422); return renderSettings(req,res,error.message,req.body); }
+  await Semester.savePeriod(req.params.code,period);
+  return res.redirect('/admin/configuracion?semestre='+encodeURIComponent(req.params.code)+'&guardado=1');
+}));
+router.use((error,req,res,next) => {
+  if (!(error.status>=400 && error.status<500) && error.status!==503) return next(error);
+  return res.status(error.status).render('error.html',{ title:error.status===404 ? 'Entrega no disponible' : 'Revisa la entrega',message:error.message });
+});
+module.exports=router;

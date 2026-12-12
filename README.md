@@ -2,6 +2,35 @@
 
 Aplicacion ligera en Node.js, Express y MySQL para que docentes carguen evidencias por materia en tres reportes parciales por semestre.
 
+## Sábanas y Actividades Complementarias
+
+El tablero incluye una cuarta columna de sábanas de calificaciones, por materia, grupo y semestre. Solo el profesor propietario puede cargar un PDF; cada carga crea una versión independiente y conserva íntegramente los archivos anteriores. El administrador y el jefe designado pueden consultar y descargar las versiones, incluido el histórico. Se valida la estructura del PDF y se rechazan archivos dañados, vacíos o cifrados; no se reescribe el archivo cargado.
+
+**Actividades Complementarias** está disponible para cualquier profesor, incluso sin materias o sin expediente de tiempo completo. El catálogo conserva los códigos del DIEE como texto, incluido `7.1`, y permite seleccionar **Otro** y escribir el nombre. Se genera un reporte por actividad y semestre; los proyectos personalizados se distinguen por nombre. El docente guarda borradores, adjunta evidencias en cargas acumulativas y entrega únicamente el reporte final. La carga de evidencias guarda primero los cambios pendientes del formulario para no perderlos.
+
+Al entregar se genera un PDF nativo del formato ITT-AC-PO-004-03, con sus logos, encabezados, pies, tablas, nombres de profesor y jefe designado, documentos anexados e instructivo. Las firmas quedan en blanco. El periodo, nombres y contenido se congelan por versión. **Preparar corrección** conserva todos los PDF entregados y permite enviar una nueva versión. Las evidencias admiten sucesivas cargas de hasta cinco archivos y el límite configurado por archivo en `MAX_UPLOAD_MB`, sin un límite total fijo de archivos por actividad.
+
+En **Administración → Configuración** se establecen las fechas de inicio y fin de cada semestre o un periodo descriptivo, como `AGOSTO-DICIEMBRE`. Cuando existen ambas fechas se usan en el reporte; de lo contrario se utiliza el texto del periodo o la etiqueta institucional del semestre. Los cambios no alteran PDF ya entregados. Se requiere un jefe activo designado antes de entregar un PDF final; el borrador no requiere esta designación.
+
+Los archivos usan `STORAGE_DRIVER` y la carpeta de Drive registrada para cada semestre. Debajo de la carpeta del docente se guardan `sabanas_calificaciones/materia/grupo` y `actividades_complementarias/codigo_nombre_id/evidencias` o `reportes`. Los archivos temporales de conversión y carga se eliminan; no se mantienen copias permanentes en la MV cuando se usa Drive.
+
+### Activación
+
+```bash
+npm ci --ignore-scripts
+npm run db:migrate-academic
+```
+
+El generador necesita LibreOffice Writer sin interfaz gráfica y fuentes compatibles. En Ubuntu:
+
+```bash
+sudo apt-get install --no-install-recommends libreoffice-writer-nogui fonts-liberation fonts-crosextra-carlito
+```
+
+`LIBREOFFICE_BIN` permite cambiar la ruta del ejecutable. La conversión se serializa, usa un perfil temporal aislado por trabajo y tiene un tiempo límite. La plantilla y el original están en `templates/`; no se necesitan archivos del equipo del administrador en producción.
+
+`npm run test:academic` verifica PDF, versiones, permisos, periodos, conflictos, evidencias acumulativas y cierres de semestre en modo demo. `ACADEMIC_TEST_SQL=1` ejecuta la misma prueba en una base MySQL temporal aleatoria con prefijo `gd_dept_test_`, que se elimina al terminar. `ACTIVITY_PDF_REAL=1` añade la generación real mediante LibreOffice. Nunca ejecutar estas pruebas con credenciales o configuración que apunten a una base real de la aplicación; el modo SQL requiere permisos para crear y eliminar la base temporal.
+
 ## Evaluación departamental
 
 Desde **Administración → Evaluación departamental**, la jefatura habilita un expediente por profesor de **tiempo completo** y semestre. La selección se hace con base en el nombramiento. El profesor entra desde **Mi perfil → Evaluación departamental**, incluso cuando no tiene grupos asignados.

@@ -1,0 +1,14 @@
+<%- include('partials/head.html', { title }) %>
+<body class="app-screen"><div class="layout academic-layout"><main class="academic-main">
+  <header class="page-header"><div><p class="eyebrow">Administración</p><h1>Configuración de semestres</h1></div></header>
+  <% if (saved) { %><div class="notice notice-success" role="status">Periodo guardado.</div><% } %>
+  <% if (error) { %><div class="notice notice-error" role="alert"><%= error %></div><% } %>
+  <form class="academic-tools" action="<%= urlFor('/admin/configuracion') %>" method="get"><label>Semestre<select name="semestre"><% semesters.forEach((item) => { %><option value="<%= item.code %>" <%= item.code===semester.code ? 'selected' : '' %>><%= item.code %><%= item.is_current ? ' (actual)' : '' %></option><% }) %></select></label><button class="ghost-button" type="submit">Consultar</button></form>
+  <section class="academic-section"><h2>Periodo de <%= semester.code %></h2>
+    <form action="<%= urlFor('/admin/configuracion/semestres/'+encodeURIComponent(semester.code)) %>" method="post" data-academic-form>
+      <div class="academic-fields"><label>Fecha de inicio<input type="date" name="period_start" value="<%= dateOnly(semester.period_start) %>"></label><label>Fecha de fin<input type="date" name="period_end" value="<%= dateOnly(semester.period_end) %>"></label></div>
+      <label>Periodo sin fechas<input name="period_label" value="<%= semester.period_label || semester.label || '' %>" maxlength="120" placeholder="AGOSTO-DICIEMBRE"></label>
+      <div class="form-actions"><button class="primary-button" type="submit">Guardar periodo</button></div>
+    </form>
+  </section>
+</main><%- include('partials/academic-sidebar.html') %></div><%- include('partials/academic-overlay.html') %></body></html>

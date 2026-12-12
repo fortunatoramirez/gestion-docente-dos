@@ -1,0 +1,207 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const os=require('node:os');
+const crypto=require('node:crypto');
+const { PDFDocument }=require('pdf-lib');
+
+test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) => {
+  const sql=process.env.ACADEMIC_TEST_SQL==='1';
+  const realPdf=process.env.ACTIVITY_PDF_REAL==='1';
+  const uploads=await fs.mkdtemp(path.join(os.tmpdir(),'gd-academic-test-'));
+  const database='gd_dept_test_'+crypto.randomBytes(8).toString('hex');
+  Object.assign(process.env,{ NODE_ENV:'test',DB_NAME:database,DB_DEMO_FALLBACK:sql ? 'false' : 'true',SESSION_STORE:'memory',APP_BASE_PATH:'/prueba',
+    APP_SESSION_SECRET:'academic-tests-only',ACTIVE_SEMESTER:'2026-3',STORAGE_DRIVER:'local',ADMIN_EMPLOYEE_NUMBERS:'TEST-A',UPLOAD_DIR:uploads,MAX_UPLOAD_MB:'1' });
+  if (!sql) Object.assign(process.env,{ DB_HOST:'127.0.0.1',DB_PORT:'1' });
+  let connection,server,pool;
+  t.after(async () => {
+    if (server) await new Promise((resolve) => server.close(resolve));
+    if (pool) await pool.end();
+    if (connection) { await connection.query('DROP DATABASE IF EXISTS '+database); await connection.end(); }
+    assert.equal(path.dirname(uploads),os.tmpdir());
+    assert(path.basename(uploads).startsWith('gd-academic-test-'));
+    await fs.rm(uploads,{ recursive:true,force:true });
+  });
+  if (sql) {
+    const mysql=require('mysql2/promise');
+    connection=await mysql.createConnection({ ...require('../src/config/mysql'),database:undefined,multipleStatements:true });
+    await connection.query('CREATE DATABASE '+database+' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+    await connection.query('USE '+database);
+    const schema=await fs.readFile(path.join(__dirname,'../db/schema.sql'),'utf8');
+    await connection.query(schema.slice(schema.indexOf('CREATE TABLE')));
+    await connection.execute("INSERT INTO academic_semesters(code,label,is_current) VALUES ('2026-3','Agosto-diciembre 2026',1),('2027-1','Siguiente',0)");
+    await connection.query('ALTER TABLE academic_semesters DROP COLUMN period_start,DROP COLUMN period_end,DROP COLUMN period_label');
+    await require('./migrate-academic')(); await require('./migrate-academic')();
+  }
+  pool=require('../src/config/database');
+  const model=require('../src/academic/model');
+  const pdf=require('../src/academic/pdf');
+  const storage=require('../src/academic/storage');
+  const Professor=require('../src/models/professorModel');
+  const Assignment=require('../src/models/assignmentModel');
+  const Subject=require('../src/models/subjectModel');
+  const Department=require('../src/department/model');
+  const { validDate,periodText }=require('../src/academic/period');
+  assert(!validDate('2026-02-30')); assert(validDate('2028-02-29'));
+  assert.equal(periodText({ code:'2026-3',period_label:'AGOSTO-DICIEMBRE' }),'AGOSTO-DICIEMBRE');
+  async function makePdf(label) { const doc=await PDFDocument.create(); doc.addPage().drawText(label); return Buffer.from(await doc.save()); }
+  if (!realPdf) pdf.createPdf=async () => makePdf('Institutional report test');
+  const app=require('../src/app');
+  server=await new Promise((resolve) => { const instance=app.listen(0,'127.0.0.1',() => resolve(instance)); });
+  const prefix='/prueba',origin='http://127.0.0.1:'+server.address().port;
+  const request=(route,user,body) => fetch(origin+prefix+route,{ redirect:'manual',headers:user ? { Cookie:user.cookie } : {},
+    method:body ? 'POST' : 'GET',body:body instanceof FormData ? body : body ? new URLSearchParams(body) : undefined });
+  async function account(number,name) {
+    const id=await Professor.create({ employee_number:number,full_name:name,email:null,department:'Prueba',active:1,temporary_password:'temporal-de-prueba' });
+    await Professor.setPassword(id,'academic-test-password',{ mustChange:false });
+    const login=await request('/login',null,{ employee_number:number,password:'academic-test-password' });
+    assert.equal(login.status,302);
+    return { id,cookie:login.headers.get('set-cookie').split(';')[0] };
+  }
+  const admin=await account('TEST-A','ADMINISTRACION DE PRUEBA');
+  const teacher=await account('TEST-P','DOCENTE DE PRUEBA');
+  const head=await account('TEST-H','JEFE DE PRUEBA');
+  const other=await account('TEST-O','OTRO DOCENTE');
+  const subject=await Subject.create({ name:'MATERIA DE PRUEBA',subject_code:'TEST',credits:4 });
+  const course=await Assignment.create({ professor_id:teacher.id,subject_id:subject,group_code:'BT1',career:null,semester:'2026-3',active:1 });
+  const gradePath='/sabanas/materias/'+course;
+  let activityId,activityPath,firstVersion,firstBytes;
+  const fields={ progress:'85',objective:'Objetivo del proyecto.',description:'Descripción completa del proyecto.',goals:'Dos metas cuantificables.',activities:'Actividades realizadas y documentadas.',conclusions:'Conclusiones del trabajo realizado.' };
+  function filesForm(files,token=crypto.randomUUID()) {
+    const form=new FormData(); form.set('token',token);
+    for (const [name,bytes] of files) form.append('files',new Blob([bytes]),name);
+    return form;
+  }
+  async function currentRevision() { return (await model.findActivity(activityId)).revision; }
+  async function switchSemester(code) {
+    if (sql) { await connection.execute('UPDATE academic_semesters SET is_current=0 WHERE is_current=1'); await connection.execute('UPDATE academic_semesters SET is_current=1 WHERE code=?',[code]); }
+    else process.env.ACTIVE_SEMESTER=code;
+  }
+
+  await t.test('periodos solo para administración y campos seguros',async () => {
+    assert.equal((await request('/actividades')).status,302);
+    assert.equal((await request('/admin/configuracion',teacher)).status,403);
+    assert.equal((await request('/admin/configuracion',head)).status,403);
+    assert.equal((await request('/admin/configuracion',admin)).status,200);
+    assert.equal((await request('/admin/configuracion/semestres/2026-3',admin,{ period_start:'2026-12-31',period_end:'2026-01-01' })).status,422);
+    assert.equal((await request('/admin/configuracion/semestres/2026-3',admin,{ period_label:'AGOSTO-DICIEMBRE 2026' })).status,302);
+    assert.equal((await request('/admin/configuracion/semestres/no-existe',admin,{ period_label:'OTRO' })).status,404);
+  });
+  await t.test('PDF reales, versiones, reintentos, permisos y asociación por materia/grupo',async () => {
+    const v1=await makePdf('Grade sheet v1'),v2=await makePdf('Grade sheet v2');
+    assert.equal((await request(gradePath,other)).status,404);
+    assert.equal((await request(gradePath,teacher,filesForm([['mal.pdf','not a pdf']]))).status,422);
+    assert.equal((await request(gradePath,teacher,filesForm([['mal.txt',v1]]))).status,422);
+    assert.equal((await request(gradePath,teacher,filesForm([['uno.pdf',v1],['dos.pdf',v2]]))).status,422);
+    assert.equal((await request(gradePath,teacher,filesForm([['grande.pdf',Buffer.alloc(2*1024*1024)]]))).status,422);
+    const token=crypto.randomUUID();
+    const repeated=await Promise.all([request(gradePath,teacher,filesForm([['sabana.pdf',v1]],token)),request(gradePath,teacher,filesForm([['sabana.pdf',v1]],token))]);
+    assert(repeated.every((response) => response.status===302));
+    assert.equal((await model.grades(course)).length,1);
+    assert.equal((await request(gradePath,teacher,filesForm([['sabana.pdf',v2]]))).status,302);
+    const versions=await model.grades(course);
+    assert.equal(versions.length,2); assert.equal(versions[0].assignment_id,course);
+    assert.deepEqual(Buffer.from(await (await request(gradePath+'/versiones/'+versions[1].id,teacher)).arrayBuffer()),v1);
+    assert.deepEqual(Buffer.from(await (await request(gradePath+'/versiones/'+versions[0].id,teacher)).arrayBuffer()),v2);
+    assert.equal((await request(gradePath+'/versiones/'+versions[0].id,other)).status,404);
+    assert.match(await (await request('/dashboard',teacher)).text(),/Cargada/);
+    assert.equal((await request(gradePath,admin,filesForm([['sabana.pdf',v1]]))).status,403);
+    await Department.setHead(head.id);
+    assert.equal((await request(gradePath,head)).status,200);
+    assert.equal((await request(gradePath,head,filesForm([['sabana.pdf',v1]]))).status,403);
+  });
+  await t.test('catálogo, Otro, un reporte por actividad y sin exigir tiempo completo',async () => {
+    const response=await request('/actividades',teacher,{ activity_code:'R721' });
+    assert.equal(response.status,302); activityPath=response.headers.get('location').slice(prefix.length); activityId=Number(activityPath.split('/').at(-1));
+    assert.equal((await request('/actividades',teacher,{ activity_code:'R721' })).headers.get('location'),prefix+activityPath);
+    assert.equal((await request('/actividades',teacher,{ activity_code:'otro',project_name:'' })).status,422);
+    const custom=await request('/actividades',teacher,{ activity_code:'otro',project_name:'Diseño de recursos propios' });
+    assert.equal(custom.status,302); assert.notEqual(custom.headers.get('location'),prefix+activityPath);
+    const code=await request('/actividades',teacher,{ activity_code:'7.1' });
+    const row=await model.findActivity(Number(code.headers.get('location').split('/').at(-1)));
+    assert.equal(row.activity_code,'7.1');
+    assert.equal((await request(activityPath,other)).status,404);
+    assert.equal((await request('/actividades/departamento',teacher)).status,403);
+    assert.equal((await request('/actividades/departamento',head)).status,200);
+    assert.equal((await request(activityPath,head,{ ...fields,action:'draft',revision:'0' })).status,403);
+  });
+  await t.test('evidencias acumulativas, borrador y control de conflictos',async () => {
+    const upload=activityPath+'/evidencias';
+    const token=crypto.randomUUID();
+    const first=() => request(upload,teacher,filesForm([['uno.txt','evidencia 1'],['dos.txt','evidencia 2']],token));
+    assert((await Promise.all([first(),first()])).every((response) => response.status===302));
+    assert.equal((await model.evidence(activityId)).length,2);
+    assert.equal((await request(upload,teacher,filesForm([['tres.txt','evidencia 3']]))).status,302);
+    assert.equal((await model.evidence(activityId)).length,3);
+    assert.equal((await request(activityPath,teacher,{ ...fields,action:'draft',revision:'0' })).status,409);
+    assert.equal((await request(activityPath,teacher,{ ...fields,progress:'101',action:'draft',revision:String(await currentRevision()) })).status,422);
+    assert.equal((await request(activityPath,teacher,{ ...fields,objective:'',action:'submit',revision:String(await currentRevision()) })).status,422);
+    assert.equal((await request(activityPath,teacher,{ ...fields,action:'draft',revision:String(await currentRevision()) })).status,302);
+    const autosave=await fetch(origin+prefix+activityPath,{ method:'POST',headers:{ Cookie:teacher.cookie,Accept:'application/json' },body:new URLSearchParams({ ...fields,action:'draft',revision:String(await currentRevision()) }) });
+    assert.equal(autosave.status,200); assert.equal((await autosave.json()).revision,await currentRevision());
+    const item=(await model.evidence(activityId))[0];
+    assert.equal(await (await request(activityPath+'/evidencias/'+item.id,head)).text(),'evidencia 1');
+    assert.equal((await request(activityPath+'/evidencias/'+item.id,other)).status,404);
+    const original=storage.store;
+    const before=await model.evidence(activityId);
+    const filesBefore=(await fs.readdir(uploads,{ recursive:true })).sort();
+    let count=0;
+    storage.store=async (...args) => { if (++count===2) throw new Error('Expected storage failure'); return original(...args); };
+    try { assert.equal((await request(upload,teacher,filesForm([['cuatro.txt','4'],['cinco.txt','5']]))).status,500); }
+    finally { storage.store=original; }
+    assert.deepEqual(await model.evidence(activityId),before,'Failed batch must not partially register files');
+    assert.deepEqual((await fs.readdir(uploads,{ recursive:true })).sort(),filesBefore,'Failed batch must remove every newly stored file');
+  });
+  await t.test('entrega final PDF, datos congelados y corrección sin sobrescribir',async () => {
+    await Department.setHead(null);
+    assert.equal((await request(activityPath,teacher,{ ...fields,action:'submit',revision:String(await currentRevision()) })).status,422);
+    await Department.setHead(head.id);
+    assert.equal((await request(activityPath,teacher,{ ...fields,action:'submit',revision:String(await currentRevision()) })).status,302);
+    const versions=await model.versions(activityId); assert.equal(versions.length,1); firstVersion=versions[0];
+    const snapshot=JSON.parse(firstVersion.snapshot_json);
+    assert.equal(snapshot.professor_name,'DOCENTE DE PRUEBA'); assert.equal(snapshot.head_name,'JEFE DE PRUEBA');
+    assert.equal(snapshot.period,'AGOSTO-DICIEMBRE 2026'); assert.equal(snapshot.evidence.length,3); assert(snapshot.attachments.includes('tres.txt'));
+    firstBytes=Buffer.from(await (await request(activityPath+'/pdf/'+firstVersion.id,head)).arrayBuffer());
+    const document=await PDFDocument.load(firstBytes); assert(document.getPageCount()>0);
+    if (realPdf) { assert(document.getPageCount()>=2); assert(document.getTitle().includes('Actividades Complementarias')); }
+    assert.equal((await request(activityPath+'/pdf/'+firstVersion.id,other)).status,404);
+    assert.equal((await request(activityPath+'/evidencias',teacher,filesForm([['tarde.txt','late']]))).status,409);
+    await request('/admin/configuracion/semestres/2026-3',admin,{ period_start:'2026-08-17',period_end:'2026-12-18',period_label:'' });
+    await Department.setHead(other.id);
+    const frozen=await (await request(activityPath,teacher)).text(); assert(frozen.includes('AGOSTO-DICIEMBRE 2026'));
+    assert.deepEqual(Buffer.from(await (await request(activityPath+'/pdf/'+firstVersion.id,teacher)).arrayBuffer()),firstBytes);
+    assert.equal((await request(activityPath+'/corregir',teacher,{})).status,302);
+    assert.equal((await request(activityPath,teacher,{ ...fields,progress:'100',action:'submit',revision:String(await currentRevision()) })).status,302);
+    const corrected=await model.versions(activityId); assert.equal(corrected.length,2);
+    const latest=JSON.parse(corrected[0].snapshot_json); assert.equal(latest.head_name,'OTRO DOCENTE'); assert(latest.period.includes('17 de agosto'));
+    assert.deepEqual(Buffer.from(await (await request(activityPath+'/pdf/'+firstVersion.id,teacher)).arrayBuffer()),firstBytes);
+    if (sql) { await require('./migrate-academic')(); assert.equal((await model.versions(activityId)).length,2); }
+    assert.equal((await request('/admin',other)).status,403,'Head remains non-administrator');
+  });
+  await t.test('cambio de semestre durante una carga y consulta histórica protegida',async () => {
+    const filesBefore=(await fs.readdir(uploads,{ recursive:true })).sort();
+    const originalStore=storage.store;
+    const count=(await model.grades(course)).length;
+    storage.store=async (...args) => { const result=await originalStore(...args); await switchSemester('2027-1'); return result; };
+    try { assert.equal((await request(gradePath,teacher,filesForm([['cambio.pdf',await makePdf('Semester changed')]]))).status,409); }
+    finally { storage.store=originalStore; }
+    assert.equal((await model.grades(course)).length,count);
+    assert.equal((await request(activityPath,teacher)).status,404);
+    assert.equal((await request(activityPath+'/pdf/'+firstVersion.id,teacher)).status,404);
+    assert.equal((await request(gradePath,teacher)).status,404);
+    assert.equal((await request(activityPath,other)).status,200);
+    assert.equal((await request(gradePath,other)).status,200);
+    assert.equal((await request(activityPath+'/corregir',teacher,{})).status,404);
+    assert.equal((await request(activityPath+'/corregir',admin,{})).status,403);
+    await switchSemester('2026-3');
+    assert.equal((await request(activityPath+'/corregir',teacher,{})).status,302);
+    const originalPdf=pdf.createPdf;
+    pdf.createPdf=async (snapshot) => { const bytes=await originalPdf(snapshot); await switchSemester('2027-1'); return bytes; };
+    try { assert.equal((await request(activityPath,teacher,{ ...fields,action:'submit',revision:String(await currentRevision()) })).status,409); }
+    finally { pdf.createPdf=originalPdf; }
+    assert.equal((await model.versions(activityId)).length,2,'A submission must not be registered in a closed semester');
+    assert.deepEqual(await fs.readdir(path.join(uploads,'tmp')),[]);
+    assert.deepEqual((await fs.readdir(uploads,{ recursive:true })).sort(),filesBefore,'Semester races must not leave orphan files');
+  });
+});

@@ -27,7 +27,7 @@ app.set('view engine', 'html');
 app.set('views', path.join(__dirname, 'views'));
 if (isProduction) app.set('trust proxy', 1);
 
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({ extended: true, limit: '512kb' }));
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public'), { redirect: false }));
 if (basePath) app.use(basePath, express.static(path.join(__dirname, '..', 'public'), { redirect: false }));
@@ -75,6 +75,7 @@ if (basePath) {
 const appRoutes = express.Router();
 appRoutes.use('/', authRoutes);
 appRoutes.use('/perfil', profileRoutes);
+appRoutes.use('/', require('./routes/academicRoutes'));
 appRoutes.use('/evaluacion', require('./routes/departmentRoutes'));
 appRoutes.use('/admin', adminRoutes);
 appRoutes.use('/dashboard', dashboardRoutes);
@@ -84,7 +85,7 @@ app.use(basePath || '/', appRoutes);
 
 if (basePath) {
   app.use((req, res, next) => {
-    const legacyPaths = ['/evaluacion', '/perfil', '/admin', '/dashboard', '/reportes', '/login', '/logout'];
+    const legacyPaths = ['/actividades', '/sabanas', '/evaluacion', '/perfil', '/admin', '/dashboard', '/reportes', '/login', '/logout'];
     if (req.method === 'GET' && legacyPaths.some((legacyPath) => req.path === legacyPath || req.path.startsWith(`${legacyPath}/`))) {
       return res.redirect(urlFor(req.originalUrl));
     }
