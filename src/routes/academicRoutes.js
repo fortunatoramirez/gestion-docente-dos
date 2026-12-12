@@ -72,7 +72,7 @@ router.post('/sabanas/materias/:id', (req,res,next) => req.gradeOwner ? next() :
     if (!uuid(req.body.token) || req.files?.length!==1) throw fail('Selecciona un PDF y vuelve a intentar la carga.');
     const file=req.files[0];
     if (!file.size || file.originalname.length>255 || /[\x00-\x1f\x7f]/.test(file.originalname)) throw fail('El nombre o el contenido del archivo no es válido.');
-    try { await pdf.validatePdf(file); } catch (error) { throw fail(error.message); }
+    try { await withLock('pdf-validation',() => pdf.validatePdf(file)); } catch (error) { throw fail(error.message); }
     await withLock('grade-'+req.assignment.id,async () => {
       if ((await model.grades(req.assignment.id)).some((row) => row.upload_token===req.body.token)) return;
       stored=await storage.store('grade',req.assignment,file);

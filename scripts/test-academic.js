@@ -80,6 +80,12 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
   }
 
   await t.test('periodos solo para administración y campos seguros',async () => {
+    let running=0,peak=0;
+    const withLock=require('../src/academic/lock');
+    await Promise.all(Array.from({length:12},(_,index) => withLock('capacity-test-'+index,async () => {
+      running++; peak=Math.max(peak,running); await new Promise((resolve) => setTimeout(resolve,10)); running--;
+    })));
+    assert(peak<=3,'Concurrent jobs must leave database pool capacity for their own queries');
     assert.equal((await request('/actividades')).status,302);
     assert.equal((await request('/admin/configuracion',teacher)).status,403);
     assert.equal((await request('/admin/configuracion',head)).status,403);
