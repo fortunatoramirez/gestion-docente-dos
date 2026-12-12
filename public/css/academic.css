@@ -45,7 +45,7 @@
 .academic-pdf-preview { margin-top:20px; min-width:0; }
 .pdf-preview-toolbar { margin:14px 0; gap:12px 20px; }
 .pdf-preview-toolbar label { width:170px; }
-.pdf-preview-scroll { width:100%; min-height:220px; max-height:80vh; overflow:auto; background:#eef3f7; padding:12px; border:1px solid var(--line); }
+.pdf-preview-scroll { width:100%; min-height:220px; max-height:80vh; overflow:auto; overflow-y:scroll; background:#eef3f7; padding:12px; border:1px solid var(--line); }
 .pdf-preview-scroll canvas { display:block; background:#fff; max-width:none; margin:0 auto; }
 @media (max-width:560px) {
   .academic-document-actions { display:grid; grid-template-columns:minmax(0,1fr); }
