@@ -18,7 +18,8 @@ async function insertFile(table, parent, row) {
     await connection.beginTransaction();
     const [result] = await connection.execute(`INSERT INTO ${table} (${keys.join(',')})
       SELECT ${keys.map((key) => ':'+key).join(',')} FROM teaching_assignments a JOIN professors p ON p.id=a.professor_id
-      WHERE a.id=:assignment_id AND p.active=1 AND ${currentAssignmentCondition}`, row);
+      WHERE a.id=:assignment_id AND a.professor_id=:professor_id AND a.subject_id=:subject_id
+        AND a.group_code=:group_code AND a.semester=:semester AND p.active=1 AND ${currentAssignmentCondition}`, row);
     if (!result.affectedRows) throw conflict();
     if (row.signature) await require('./signatureModel').insertRecord(connection,'grade',result.insertId,row.signature);
     await connection.commit();
@@ -26,7 +27,8 @@ async function insertFile(table, parent, row) {
     } catch (error) { await connection.rollback();throw error; } finally { connection.release(); }
   }, async () => {
     const assignment=await Assignment.findByIdAdmin(row.assignment_id);
-    if (!assignment || !(await Professor.findById(assignment.professor_id))?.active || !await Assignment.findByIdForProfessor(assignment.id,assignment.professor_id)) throw conflict();
+    if (!assignment || ['professor_id','subject_id','group_code','semester'].some((key) => String(assignment[key])!==String(row[key]))
+      || !(await Professor.findById(assignment.professor_id))?.active || !await Assignment.findByIdForProfessor(assignment.id,assignment.professor_id)) throw conflict();
     const id=put(table, row);
     if (row.signature) await require('./signatureModel').insertRecord(null,'grade',id,row.signature);
     return id;

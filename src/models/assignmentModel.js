@@ -49,6 +49,7 @@ async function findByIdForProfessor(assignmentId, professorId) {
             a.career,
             a.semester,
             a.professor_id,
+            a.subject_id,
             p.employee_number,
             p.full_name AS professor_name,
             s.name AS subject_name,
@@ -165,18 +166,22 @@ async function create(payload) {
 async function update(assignmentId, payload) {
   return withDemoFallback(
     async () => {
-      const existing = await findByIdAdmin(assignmentId);
+      const connection=await db.getConnection();
+      try {
+      await connection.beginTransaction();
+      const [[existing]]=await connection.execute('SELECT * FROM teaching_assignments WHERE id=? FOR UPDATE',[assignmentId]);
       const identityChanged = existing && ['professor_id', 'subject_id', 'group_code', 'semester']
         .some((key) => String(existing[key]) !== String(payload[key]));
       if (identityChanged) {
-        const [reports] = await db.execute('SELECT id FROM reports WHERE assignment_id = ? LIMIT 1', [assignmentId]);
-        if (reports.length) {
-          const error = new Error('Esta asignación tiene reportes. Desactívala y crea otra para conservar el historial.');
+        const [reports] = await connection.execute('SELECT id FROM reports WHERE assignment_id = ? LIMIT 1', [assignmentId]);
+        const [grades] = await connection.execute('SELECT id FROM grade_sheet_versions WHERE assignment_id = ? LIMIT 1',[assignmentId]);
+        if (reports.length || grades.length) {
+          const error = new Error('Esta asignación tiene reportes o sábanas. Desactívala y crea otra para conservar el historial.');
           error.status = 409;
           throw error;
         }
       }
-      await db.execute(
+      await connection.execute(
         `UPDATE teaching_assignments
          SET professor_id = :professor_id,
              subject_id = :subject_id,
@@ -187,8 +192,17 @@ async function update(assignmentId, payload) {
          WHERE id = :assignmentId`,
         { assignmentId, ...payload }
       );
+      await connection.commit();
+      } catch (error) { await connection.rollback();throw error; } finally { connection.release(); }
     },
-    () => demoStore.updateAssignment(assignmentId, payload)
+    async () => {
+      const existing=demoStore.findAssignmentByIdAdmin(assignmentId);
+      if (existing && ['professor_id','subject_id','group_code','semester'].some((key) => String(existing[key])!==String(payload[key]))
+        && (await require('../academic/model').grades(Number(assignmentId))).length) {
+        throw Object.assign(new Error('Esta asignación tiene sábanas. Desactívala y crea otra para conservar el historial.'),{status:409});
+      }
+      return demoStore.updateAssignment(assignmentId,payload);
+    }
   );
 }
 

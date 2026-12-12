@@ -86,7 +86,8 @@ router.post('/sabanas/materias/:id', (req,res,next) => req.gradeOwner ? next() :
       const signature=hash ? {previous_signature_id:null,signer_id:req.session.professor.id,signer_name:req.assignment.professor_name,
         signer_role:'professor',method:'upload',request_token:req.body.token,source_sha256:hash,result_sha256:hash,placement_json:null,
         ...stored,original_name:names.signedName(stored.original_name,'professor')} : null;
-      await model.addGrade({ assignment_id:req.assignment.id,upload_token:req.body.token,...stored,signature });
+      await model.addGrade({ assignment_id:req.assignment.id,professor_id:req.assignment.professor_id,subject_id:req.assignment.subject_id,
+        group_code:req.assignment.group_code,semester:req.assignment.semester,upload_token:req.body.token,...stored,signature });
       stored=null;
     });
     req.session.reportSuccessMessage=`Sábana de calificaciones guardada: ${req.assignment.subject_name} (${req.assignment.group_code}). Se conservaron las versiones anteriores.`;

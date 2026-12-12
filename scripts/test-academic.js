@@ -117,6 +117,14 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     await Department.setHead(head.id);
     assert.equal((await request(gradePath,head)).status,200);
     assert.equal((await request(gradePath,head,filesForm([['sabana.pdf',v1]]))).status,403);
+    const assignment=await Assignment.findByIdAdmin(course);
+    await assert.rejects(Assignment.update(course,{...assignment,professor_id:other.id}),{status:409},'A grade sheet preserves its original professor, subject and group');
+    const moving=await Assignment.create({professor_id:teacher.id,subject_id:subject,group_code:'BT2',career:null,semester:'2026-3',active:1});
+    const originalStore=storage.store;
+    storage.store=async (...args) => {const result=await originalStore(...args);const row=await Assignment.findByIdAdmin(moving);await Assignment.update(moving,{...row,professor_id:other.id});return result;};
+    try {assert.equal((await request('/sabanas/materias/'+moving,teacher,filesForm([['cambio.pdf',v1]]))).status,409);}
+    finally {storage.store=originalStore;}
+    assert.equal((await model.grades(moving)).length,0,'An upload cannot be registered after assignment ownership changes');
   });
   await t.test('catálogo, Otro, un reporte por actividad y sin exigir tiempo completo',async () => {
     const response=await request('/actividades',teacher,{ activity_code:'R721' });
@@ -237,6 +245,12 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     await Department.setHead(head.id);
     assert.equal((await request(route,other,externalForm)).status,404,'Revoking head takes effect immediately');
     await Department.setHead(other.id);
+    const filesBeforeSignature=(await fs.readdir(uploads,{recursive:true})).sort(),storeBeforeSignature=storage.store;
+    storage.store=async (...args) => {const result=await storeBeforeSignature(...args);await Department.setHead(head.id);return result;};
+    try {assert.equal((await request(route,other,externalForm)).status,409,'Head revocation during storage must stop the signature commit');}
+    finally {storage.store=storeBeforeSignature;await Department.setHead(other.id);}
+    assert.equal((await signatures.list('activity',version.id)).length,1);
+    assert.deepEqual((await fs.readdir(uploads,{recursive:true})).sort(),filesBeforeSignature,'Rejected signature removes only the new file');
     assert.equal((await request(route,other,externalForm)).status,302);
     const chain=await signatures.list('activity',version.id);assert.equal(chain.length,2);assert.equal(chain[1].previous_signature_id,chain[0].id);
     assert.deepEqual(await storage.read(chain[1]),externalBytes,'Uploaded signed PDFs remain byte-for-byte intact');
