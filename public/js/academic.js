@@ -52,7 +52,11 @@
     box.addEventListener('drop',function (event) { event.preventDefault(); box.classList.remove('is-dragging'); add(event.dataTransfer.files); });
   });
   const report=document.querySelector('[data-activity-report]');
-  if (report) report.addEventListener('input',function () { report.dataset.dirty='1';const sign=report.querySelector('[name="action"][value="sign"]');if (sign) sign.textContent='Firmar'; });
+  if (report) report.addEventListener('input',function () {
+    report.dataset.dirty='1';const sign=report.querySelector('[name="action"][value="sign"]');if (sign) sign.textContent='Firmar';
+    const ready=document.querySelector('[data-signature-ready]'),state=document.querySelector('[data-prepared-state]');
+    if (ready) ready.hidden=true;if (state) state.textContent='Cambios pendientes de guardar y firmar.';
+  });
   document.querySelectorAll('[data-grade-upload-submit]').forEach(function (button) {
     const checkbox=button.form.querySelector('[name="signed"]');
     function change() { button.textContent=checkbox.checked ? 'Guardar sábana firmada' : 'Guardar y firmar sábana'; }
