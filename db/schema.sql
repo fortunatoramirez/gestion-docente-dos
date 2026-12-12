@@ -259,6 +259,8 @@ CREATE TABLE IF NOT EXISTS activity_versions (
   storage_key VARCHAR(1024) NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY one_activity_version (activity_id, version_number),
+  delivery_state ENUM('prepared','submitted') NOT NULL DEFAULT 'submitted',
+  prepared_revision INT UNSIGNED NULL,
   FOREIGN KEY (activity_id) REFERENCES complementary_activities(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

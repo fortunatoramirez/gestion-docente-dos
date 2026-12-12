@@ -9,4 +9,4 @@ function gradeName(owner) { return `sabana_${segment(owner.subject_name,110)}_${
 function evidenceName(owner,index,name) { return `${activityStem(owner)}_evidencia_${String(index).padStart(2,'0')}${extension(name)}`; }
 function reportName(owner,version) { return `${activityStem(owner)}_reporte_final_v${version}.pdf`; }
 function signedName(name,role) { return name.replace(/\.pdf$/i,'').slice(0,220)+(role==='head' ? '_firmado_jefatura' : '_firmado_docente')+'.pdf'; }
-module.exports={ gradeName,evidenceName,reportName,signedName };
+module.exports={ activityStem,gradeName,evidenceName,reportName,signedName };

@@ -15,13 +15,23 @@
     const error=input.form.querySelector('[data-file-error]');
     const max=Number(box.dataset.maxFiles), bytes=Number(box.dataset.maxMb)*1024*1024;
     let selected=[];
+    function filename(file,index) {
+      if (box.dataset.fileName) return box.dataset.fileName;
+      if (!box.dataset.evidencePrefix) return file.name;
+      const extension=file.name.match(/\.[a-z0-9]{1,12}$/i)?.[0].toLowerCase() || '.bin';
+      return box.dataset.evidencePrefix+String(Number(box.dataset.evidenceStart)+index).padStart(2,'0')+extension;
+    }
     function render() {
-      const transfer=new DataTransfer(); selected.forEach(function (file) { transfer.items.add(file); }); input.files=transfer.files;
+      const transfer=new DataTransfer(); selected.forEach(function (file,index) {
+        const name=filename(file,index);
+        transfer.items.add(name===file.name ? file : new File([file],name,{type:file.type,lastModified:file.lastModified}));
+      }); input.files=transfer.files;
       list.replaceChildren();
       selected.forEach(function (file,index) {
         const item=document.createElement('li'), name=document.createElement('span'), remove=document.createElement('button');
-        name.textContent=file.name+' ('+(file.size/1024/1024).toFixed(2)+' MB)';
-        remove.type='button'; remove.textContent='Quitar'; remove.setAttribute('aria-label','Quitar '+file.name);
+        name.textContent=filename(file,index)+' ('+(file.size/1024/1024).toFixed(2)+' MB)';
+        if (filename(file,index)!==file.name) {const original=document.createElement('small');original.textContent='Original: '+file.name;name.append(original);}
+        remove.type='button'; remove.textContent='Quitar'; remove.setAttribute('aria-label','Quitar '+filename(file,index));
         remove.addEventListener('click',function () { selected.splice(index,1); render(); });
         item.append(name,remove); list.append(item);
       });
@@ -42,7 +52,12 @@
     box.addEventListener('drop',function (event) { event.preventDefault(); box.classList.remove('is-dragging'); add(event.dataTransfer.files); });
   });
   const report=document.querySelector('[data-activity-report]');
-  if (report) report.addEventListener('input',function () { report.dataset.dirty='1'; });
+  if (report) report.addEventListener('input',function () { report.dataset.dirty='1';const sign=report.querySelector('[name="action"][value="sign"]');if (sign) sign.textContent='Firmar'; });
+  document.querySelectorAll('[data-grade-upload-submit]').forEach(function (button) {
+    const checkbox=button.form.querySelector('[name="signed"]');
+    function change() { button.textContent=checkbox.checked ? 'Guardar sábana firmada' : 'Guardar y firmar sábana'; }
+    checkbox.addEventListener('change',change);change();
+  });
   document.querySelectorAll('[data-academic-form]').forEach(function (form) {
     form.addEventListener('submit',async function (event) {
       if (form.dataset.busy==='1') { event.preventDefault(); return; }
@@ -79,7 +94,7 @@
         return;
       }
       if (form.hasAttribute('data-activity-report')) {
-        const required=event.submitter?.value==='submit';
+        const required=['sign','submit'].includes(event.submitter?.value);
         form.querySelectorAll('textarea').forEach(function (textarea) { textarea.required=required; });
       }
       if (!form.checkValidity()) { event.preventDefault(); form.reportValidity(); return; }

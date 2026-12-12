@@ -1,8 +1,10 @@
 <%- include('partials/head.html', { title }) %>
 <body class="app-screen"><div class="layout academic-layout"><main class="academic-main">
-  <header class="page-header"><div><p class="eyebrow"><%= doc.semester %> · <%= doc.activity_id ? 'Actividades Complementarias' : 'Sábana de calificaciones' %></p><h1>Firmas del documento</h1></div><a class="ghost-button" href="<%= urlFor(returnPath) %>">Volver</a></header>
+  <header class="page-header"><div><p class="eyebrow"><%= doc.semester %> · <%= doc.activity_id ? 'Actividades Complementarias' : 'Sábana de calificaciones' %></p><h1><%= title %></h1></div><a class="ghost-button" href="<%= urlFor(returnPath) %>"><%= doc.activity_id ? 'Volver al reporte' : 'Ver sábana' %></a></header>
   <p class="academic-context"><strong><%= doc.project_name || doc.subject_name %></strong><br><%= doc.full_name || doc.professor_name %><%= doc.group_code ? ' · '+doc.group_code : '' %><br><%= doc.original_name %></p>
   <% if (saved) { %><div class="notice notice-success" role="status">Firma guardada. Se conservó el PDF original.</div><% } %>
+  <% if (uploaded && role) { %><div class="notice notice-success" role="status">Sábana guardada. Falta tu firma.</div><% } %>
+  <% if (doc.delivery_state==='prepared') { %><p class="academic-context"><strong>Reporte pendiente de entrega.</strong></p><% } %>
   <div class="form-actions"><a class="primary-button" href="<%= urlFor(signaturePath+'/documento') %>" download="<%= signatures.at(-1)?.original_name || doc.original_name %>">Descargar PDF<%= signatures.length ? ' firmado' : '' %></a><a class="ghost-button" href="<%= urlFor(signaturePath+'/documento?original=1') %>" download="<%= doc.original_name %>">PDF original</a></div>
   <section class="academic-section"><h2>Estado de firmas</h2>
     <ul class="academic-files"><% ['professor',...(doc.activity_id ? ['head'] : [])].forEach((signerRole) => { const signed=signatures.find((row) => row.signer_role===signerRole); %>

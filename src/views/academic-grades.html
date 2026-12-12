@@ -4,26 +4,28 @@
   <% if (overview) { %>
     <% if (academicActor.review) { %><form class="academic-tools" method="get" action="<%= urlFor('/sabanas') %>"><label>Semestre<select name="semestre"><% semesters.forEach((semester) => { %><option value="<%= semester.code %>" <%= semester.code===code ? 'selected' : '' %>><%= semester.code %><%= semester.is_current ? ' (actual)' : '' %></option><% }) %></select></label><button class="ghost-button" type="submit">Consultar</button></form><% } %>
     <div class="table-scroll"><table class="data-table"><thead><tr><% if (academicActor.review) { %><th>Profesor</th><% } %><th>Materia</th><th>Grupo</th><th>PDF</th></tr></thead><tbody>
-      <% rows.forEach((row) => { %><tr><% if (academicActor.review) { %><td><%= row.professor_name %><small><%= row.employee_number %></small></td><% } %><td><%= row.subject_name %></td><td><%= row.group_code %></td><td><a class="table-link" href="<%= urlFor('/sabanas/materias/'+row.id) %>"><%= counts[row.id] ? 'Ver '+counts[row.id]+' versiones' : 'Pendiente' %></a></td></tr><% }) %>
+      <% rows.forEach((row) => { const grade=summary[row.id]; const own=row.professor_id===professor.id || !academicActor.review; %><tr><% if (academicActor.review) { %><td><%= row.professor_name %><small><%= row.employee_number %></small></td><% } %><td><%= row.subject_name %></td><td><%= row.group_code %></td><td><a class="table-link" href="<%= urlFor(grade && !grade.signed && own ? '/firmas/grade/'+grade.latest_id : '/sabanas/materias/'+row.id) %>"><%= grade ? (grade.signed ? 'Firmada · '+grade.count+' versiones' : own ? 'Firmar sábana' : 'Firma pendiente') : own ? 'Subir PDF' : 'Pendiente' %></a></td></tr><% }) %>
       <% if (!rows.length) { %><tr><td colspan="4">Sin materias en este semestre.</td></tr><% } %>
     </tbody></table></div>
   <% } else { %>
     <p class="academic-context"><strong><%= assignment.subject_name %></strong><br><%= assignment.group_code %> · <%= assignment.semester %><br><%= assignment.professor_name %></p>
+    <% if (signed) { %><div class="notice notice-success" role="status">Sábana firmada y guardada.</div><% } %>
+    <% if (versions.length) { %><section class="academic-section"><h2>Sábana actual</h2><div class="academic-document-row"><div><strong><%= versions[0].professorSigned ? 'Firmada' : 'Firma pendiente' %></strong><small><%= versions[0].original_name %></small></div><%- include('partials/academic-document-actions.html',{file:versions[0],kind:'grade',downloadPath:'/sabanas/materias/'+assignment.id+'/versiones/'+versions[0].id}) %></div></section><% } %>
     <% if (canUpload) { %>
       <section class="academic-section"><h2><%= versions.length ? 'Nueva versión PDF' : 'Subir sábana PDF' %></h2>
         <form method="post" enctype="multipart/form-data" action="<%= urlFor('/sabanas/materias/'+assignment.id) %>" data-academic-form data-busy-message="Subiendo la sábana de calificaciones y conservando las versiones anteriores.">
           <input type="hidden" name="token" value="<%= token() %>">
           <input type="hidden" name="csrf" value="<%= signatureCsrf %>">
-          <label class="academic-drop" data-academic-drop data-max-files="1" data-max-mb="<%= maxUpload %>"><span>Archivo PDF</span><input type="file" name="files" accept="application/pdf,.pdf" required><small>Hasta <%= maxUpload %> MB</small></label>
+          <label class="academic-drop" data-academic-drop data-max-files="1" data-max-mb="<%= maxUpload %>" data-file-name="<%= gradeName(assignment) %>"><span>Archivo PDF</span><input type="file" name="files" accept="application/pdf,.pdf" required><small>Hasta <%= maxUpload %> MB</small></label>
           <ul class="academic-pending" data-pending-files></ul><p class="academic-error" data-file-error role="alert"></p>
           <label class="signature-consent"><input type="checkbox" name="signed" value="1">Confirmo que este PDF ya incluye mi firma como profesor.</label>
-          <button class="primary-button" type="submit">Guardar PDF</button>
+          <button class="primary-button" type="submit" data-grade-upload-submit>Guardar y firmar sábana</button>
         </form>
       </section>
     <% } %>
     <section class="academic-section"><h2>Historial de versiones</h2>
       <% if (!versions.length) { %><p class="muted">Sin PDF cargado.</p><% } %>
-      <ol class="academic-files"><% versions.forEach((file,index) => { %><li><div><a href="<%= urlFor('/sabanas/materias/'+assignment.id+'/versiones/'+file.id) %>"><%= file.original_name %></a><small><%= index===0 ? 'Versión actual' : 'Versión anterior' %> · <%= new Date(file.created_at).toLocaleString('es-MX',{ timeZone:'America/Tijuana' }) %> · <%= (Number(file.size_bytes)/1024/1024).toFixed(2) %> MB</small><a class="table-link" href="<%= urlFor('/firmas/grade/'+file.id) %>">Firmas del documento</a></div><% if (index===0) { %><span class="status-chip status-on">Actual</span><% } %></li><% }) %></ol>
+      <ol class="academic-documents"><% versions.forEach((file,index) => { %><li class="academic-document-row"><div><strong><%= index===0 ? 'Versión actual' : 'Versión anterior' %></strong><small><%= file.original_name %></small><small><%= new Date(file.created_at).toLocaleString('es-MX',{ timeZone:'America/Tijuana' }) %> · <%= (Number(file.size_bytes)/1024/1024).toFixed(2) %> MB</small></div><%- include('partials/academic-document-actions.html',{file,kind:'grade',downloadPath:'/sabanas/materias/'+assignment.id+'/versiones/'+file.id}) %></li><% }) %></ol>
     </section>
   <% } %>
 </main><%- include('partials/academic-sidebar.html') %></div><%- include('partials/academic-overlay.html') %></body></html>

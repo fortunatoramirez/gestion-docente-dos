@@ -39,9 +39,10 @@ router.get('/:kind/:version',handle(async (req,res) => {
   req.session.signatureCsrf ||= crypto.randomBytes(32).toString('hex');
   const bytes=await storage.read(req.signatureSource);
   const info=await withLock('pdf-validation',() => signaturePdf.inspect(bytes));
-  return res.render('academic-signature.html',{title:'Firmas del documento',doc:req.signatureDoc,signatures:req.signatureRows,role:req.signatureRole,
+  const title=req.signatureRole ? (req.signatureDoc.activity_id ? 'Firmar reporte' : 'Firmar sábana de calificaciones') : 'Firmas del documento';
+  return res.render('academic-signature.html',{title,doc:req.signatureDoc,signatures:req.signatureRows,role:req.signatureRole,
     returnPath:req.signatureReturn,sourceHash:digest(bytes),sourceId:req.signatureRows.at(-1)?.id || 0,info,
-    signaturePath:'/firmas/'+req.params.kind+'/'+req.params.version,csrf:req.session.signatureCsrf,saved:req.query.guardado==='1'});
+    signaturePath:'/firmas/'+req.params.kind+'/'+req.params.version,csrf:req.session.signatureCsrf,saved:req.query.guardado==='1',uploaded:req.query.cargado==='1'});
 }));
 router.get('/:kind/:version/documento',handle(async (req,res) => {
   const file=req.query.original==='1' ? req.signatureDoc : req.query.firma ? req.signatureRows.find((row) => row.id===Number(req.query.firma)) : req.signatureSource;
@@ -95,6 +96,8 @@ router.post('/:kind/:version',(req,res,next) => req.signatureDoc.professor_id===
           signer_role:role,method:body.method,request_token:body.token,source_sha256:hash,result_sha256:digest(bytes),placement_json:placement ? JSON.stringify(placement) : null,...stored});
         stored=null;
       });
+      if (doc.activity_id && doc.delivery_state==='prepared') return res.redirect('/actividades/'+doc.activity_id+'?firmado=1');
+      if (!doc.activity_id) return res.redirect('/sabanas/materias/'+doc.assignment_id+'?firmado=1');
       return res.redirect('/firmas/'+kind+'/'+doc.id+'?guardado=1');
     } catch (error) { if (stored) await storage.remove(stored); throw error; }
     finally { await cleanup(req.file ? [req.file] : []); if (temporary) await fs.rm(temporary,{force:true}).catch(() => {}); }

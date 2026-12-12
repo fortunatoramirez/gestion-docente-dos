@@ -72,7 +72,7 @@
           %>
             <span class="report-column<%= completed ? ' report-column-complete' : '' %>" aria-label="<%= reportName %><%= completed ? ': todos los reportes enviados' : '' %>"><%= reportName %></span>
           <% }) %>
-          <span class="report-column<%= assignments.length && assignments.every((assignment) => assignment.grade_sheet_files > 0) ? ' report-column-complete' : '' %>">Sábana de<br>calificaciones</span>
+          <span class="report-column<%= assignments.length && assignments.every((assignment) => assignment.grade_sheet_signed) ? ' report-column-complete' : '' %>">Sábana de<br>calificaciones</span>
         </div>
 
         <% assignments.forEach((assignment) => { %>
@@ -95,8 +95,8 @@
                 <small><%= reportName %> · <%= files || 0 %> archivos</small>
               </a>
             <% }) %>
-            <a class="report-pill report-column <%= assignment.grade_sheet_files ? 'status-submitted' : 'status-empty' %>" href="<%= urlFor('/sabanas/materias/' + assignment.id) %>">
-              <span><%= assignment.grade_sheet_files ? 'Cargada' : 'Subir PDF' %></span>
+            <a class="report-pill report-column <%= assignment.grade_sheet_signed ? 'status-submitted' : assignment.grade_sheet_files ? 'status-draft' : 'status-empty' %>" href="<%= urlFor(assignment.grade_sheet_files && !assignment.grade_sheet_signed ? '/firmas/grade/'+assignment.grade_sheet_version : '/sabanas/materias/' + assignment.id) %>">
+              <span><%= assignment.grade_sheet_files ? (assignment.grade_sheet_signed ? 'Firmada' : 'Firmar sábana') : 'Subir PDF' %></span>
               <small>Sábana · <%= assignment.grade_sheet_files || 0 %> <%= assignment.grade_sheet_files === 1 ? 'versión' : 'versiones' %></small>
             </a>
           </article>

@@ -34,6 +34,8 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     await connection.query('ALTER TABLE academic_semesters DROP COLUMN period_start,DROP COLUMN period_end,DROP COLUMN period_label');
     await require('./migrate-academic')(); await require('./migrate-academic')();
     await require('./migrate-signatures')(); await require('./migrate-signatures')();
+    await connection.query('ALTER TABLE activity_versions DROP COLUMN delivery_state,DROP COLUMN prepared_revision');
+    await require('./migrate-signing-flow')(); await require('./migrate-signing-flow')();
   }
   pool=require('../src/config/database');
   const model=require('../src/academic/model');
@@ -112,7 +114,7 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     assert.deepEqual(Buffer.from(await (await request(gradePath+'/versiones/'+versions[1].id,teacher)).arrayBuffer()),v1);
     assert.deepEqual(Buffer.from(await (await request(gradePath+'/versiones/'+versions[0].id,teacher)).arrayBuffer()),v2);
     assert.equal((await request(gradePath+'/versiones/'+versions[0].id,other)).status,404);
-    assert.match(await (await request('/dashboard',teacher)).text(),/Cargada/);
+    assert.match(await (await request('/dashboard',teacher)).text(),/Firmar sábana/);
     assert.equal((await request(gradePath,admin,filesForm([['sabana.pdf',v1]]))).status,403);
     await Department.setHead(head.id);
     assert.equal((await request(gradePath,head)).status,200);
@@ -127,6 +129,12 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     assert.equal((await model.grades(moving)).length,0,'An upload cannot be registered after assignment ownership changes');
   });
   await t.test('catálogo, Otro, un reporte por actividad y sin exigir tiempo completo',async () => {
+    const page=await (await request('/actividades',teacher)).text();
+    const options=[...page.matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)].filter((match) => !['','otro'].includes(match[1]));
+    const labels=options.map((match) => match[2]);
+    assert.deepEqual(labels,labels.slice().sort((a,b) => a.localeCompare(b,'es',{sensitivity:'base'})));
+    assert(labels.includes('SECRETARIADO DE ACADEMIA (SAC)'));assert(labels.includes('COORDINACION DE POSGRADO (73)'));
+    assert.match(page,/<details class="academic-section" open>/);
     const response=await request('/actividades',teacher,{ activity_code:'R721' });
     assert.equal(response.status,302); activityPath=response.headers.get('location').slice(prefix.length); activityId=Number(activityPath.split('/').at(-1));
     assert.equal((await request('/actividades',teacher,{ activity_code:'R721' })).headers.get('location'),prefix+activityPath);
@@ -268,6 +276,35 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     const newGrade=(await model.grades(course))[0],registered=await signatures.list('grade',newGrade.id);
     assert.equal(registered.length,1);assert.equal(registered[0].method,'upload');assert.deepEqual(await storage.read(registered[0]),uploaded);
     assert.equal((await request('/firmas/grade/'+grade.id,teacher,stale)).status,409,'Superseded grade sheets cannot receive new signatures');
+    const created=await request('/actividades',teacher,{activity_code:'R722'}),draftPath=created.headers.get('location').slice(prefix.length),draftId=Number(draftPath.split('/').at(-1));
+    const sendDraft=(action,data=fields) => request(draftPath,teacher,{...data,action,revision:String(draft.revision)});
+    let draft=await model.findActivity(draftId);
+    const preparedResponse=await sendDraft('sign');assert.equal(preparedResponse.status,302);assert.match(preparedResponse.headers.get('location'),/\/firmas\/activity\/\d+$/);
+    draft=await model.findActivity(draftId);assert.equal(draft.status,'draft');
+    const prepared=(await model.versions(draftId))[0],preparedPath='/firmas/activity/'+prepared.id;
+    assert.equal(prepared.delivery_state,'prepared');assert.equal(prepared.prepared_revision,draft.revision);
+    const preparedBytes=await storage.read(prepared);
+    assert.equal(signatures.nextRole(await signatures.context('activity',prepared.id),[],other.id,await Department.getHead()),null,'Head cannot sign a report before delivery');
+    assert.equal((await sendDraft('sign')).headers.get('location'),prefix+preparedPath,'Unchanged signing preparation reuses the same version');
+    const preparedDoc=await PDFDocument.load(preparedBytes),preparedSize=preparedDoc.getPage(0).getSize();
+    const form=await signatureForm(preparedPath,teacher);form.set('placement',JSON.stringify({page:1,x:.15,y:.6,width:.25,height:.25*preparedSize.width/preparedSize.height/3}));
+    assert.equal((await request(preparedPath,teacher,form)).headers.get('location'),prefix+draftPath+'?firmado=1');
+    assert.equal((await model.findActivity(draftId)).status,'draft');
+    let htmlDraft=await (await request(draftPath,teacher)).text();assert(htmlDraft.includes('Reporte pendiente de entrega'));assert(!htmlDraft.includes('<h2>Reportes entregados</h2>'));
+    assert.equal((await sendDraft('submit')).status,302);
+    draft=await model.findActivity(draftId);assert.equal(draft.status,'submitted');
+    assert.equal((await model.versions(draftId)).length,1,'Delivery publishes the exact already signed PDF without regeneration');
+    assert.equal((await model.versions(draftId))[0].delivery_state,'submitted');
+    assert.deepEqual(await storage.read(prepared),preparedBytes);
+    assert.equal(signatures.nextRole(await signatures.context('activity',prepared.id),await signatures.list('activity',prepared.id),other.id,await Department.getHead()),'head');
+    assert.equal((await request(draftPath+'/corregir',teacher,{})).status,302);draft=await model.findActivity(draftId);
+    await sendDraft('sign');draft=await model.findActivity(draftId);const pending=(await model.versions(draftId))[0];
+    const changed={...fields,objective:'Objetivo corregido después de preparar la firma.'};
+    assert.equal((await sendDraft('draft',changed)).status,302);draft=await model.findActivity(draftId);
+    assert.equal(signatures.nextRole(await signatures.context('activity',pending.id),[],teacher.id,await Department.getHead()),null,'Editing or adding evidence invalidates a prepared snapshot');
+    htmlDraft=await (await request(draftPath,teacher)).text();assert(htmlDraft.includes('Versiones para firma anteriores'));
+    assert.equal((await sendDraft('sign',changed)).status,302);assert.equal((await model.versions(draftId)).length,3);
+    assert.equal((await signatures.list('activity',(await model.versions(draftId))[0].id)).length,0);
     if (sql) await require('./migrate-signatures')();
   });
   await t.test('cambio de semestre durante una carga y consulta histórica protegida',async () => {

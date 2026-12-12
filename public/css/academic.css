@@ -31,6 +31,17 @@
 .academic-error { color: #9a3028; font-size: .9rem; }
 .academic-correction { display: inline-block; margin: 10px 0 0 12px; }
 .academic-main .table-scroll { margin-top: 12px; }
+.academic-documents { list-style:none; padding:0; margin:12px 0; }
+.academic-document-row { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:20px 0; border-bottom:1px solid var(--line); }
+.academic-document-row small { overflow-wrap:anywhere; margin-top:5px; }
+.academic-document-status, .academic-document-actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.academic-document-status .status-chip { white-space:normal; }
+.academic-document-actions a { min-height:44px; text-align:center; }
+.academic-main .form-actions { flex-wrap:wrap; }
+@media (max-width:560px) {
+  .academic-document-actions { display:grid; grid-template-columns:minmax(0,1fr); }
+  .academic-document-actions a { width:100%; }
+}
 .signature-modes { display:flex; flex-wrap:wrap; gap:12px 24px; border:0; padding:0; margin:16px 0 24px; }
 .signature-modes legend { font-weight:700; margin-bottom:10px; }
 .academic-main .signature-modes label, .academic-main .signature-consent { display:flex; align-items:center; gap:8px; }

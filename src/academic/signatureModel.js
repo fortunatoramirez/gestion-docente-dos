@@ -19,7 +19,7 @@ async function context(kind,id,connection=null) {
   return withDemoFallback(async () => {
     const query=connection || db;
     const sql=kind==='activity'
-      ? `SELECT v.*,a.professor_id,a.semester,a.status,a.project_name,a.activity_code,p.full_name,p.employee_number,
+      ? `SELECT v.*,a.professor_id,a.semester,a.status,a.revision,a.project_name,a.activity_code,p.full_name,p.employee_number,
           (SELECT MAX(v2.id) FROM activity_versions v2 WHERE v2.activity_id=a.id) AS latest_id,
           s.is_current FROM activity_versions v JOIN complementary_activities a ON a.id=v.activity_id
           JOIN professors p ON p.id=a.professor_id JOIN academic_semesters s ON s.code=a.semester WHERE v.id=?`
@@ -47,9 +47,11 @@ async function context(kind,id,connection=null) {
   });
 }
 function nextRole(doc,signatures,actorId,head) {
-  if (!doc?.is_current || doc.latest_id!==doc.id || (doc.activity_id && doc.status!=='submitted')) return null;
+  if (!doc?.is_current || doc.latest_id!==doc.id) return null;
+  const prepared=doc.activity_id && doc.delivery_state==='prepared';
+  if (doc.activity_id && (prepared ? doc.status!=='draft' || doc.prepared_revision!==doc.revision : doc.status!=='submitted')) return null;
   if (!signatures.some((row) => row.signer_role==='professor')) return doc.professor_id===actorId ? 'professor' : null;
-  if (!doc.activity_id || signatures.some((row) => row.signer_role==='head')) return null;
+  if (!doc.activity_id || prepared || signatures.some((row) => row.signer_role==='head')) return null;
   const snapshot=JSON.parse(doc.snapshot_json);
   return head?.active && head.id===actorId && (snapshot.head_id ? snapshot.head_id===head.id : snapshot.head_name===head.full_name) ? 'head' : null;
 }

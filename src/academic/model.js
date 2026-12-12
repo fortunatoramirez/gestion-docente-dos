@@ -53,6 +53,21 @@ async function gradeCounts(professorId = null) {
     return counts;
   });
 }
+async function gradeSummary(professorId=null) {
+  return withDemoFallback(async () => {
+    const [rows]=await db.execute(`SELECT g.*,EXISTS(SELECT 1 FROM document_signatures d WHERE d.grade_version_id=g.latest_id AND d.signer_role='professor') AS signed
+      FROM (SELECT assignment_id,COUNT(*) AS count,MAX(id) AS latest_id FROM grade_sheet_versions GROUP BY assignment_id) g
+      JOIN teaching_assignments a ON a.id=g.assignment_id ${professorId===null ? '' : 'WHERE a.professor_id=?'}`,professorId===null ? [] : [professorId]);
+    return Object.fromEntries(rows.map((row) => [row.assignment_id,row]));
+  },async () => {
+    const counts=await gradeCounts(professorId),result={};
+    for (const [id,count] of Object.entries(counts)) {
+      const latest=(await grades(Number(id)))[0],signatures=await require('./signatureModel').list('grade',latest.id);
+      result[id]={assignment_id:Number(id),count,latest_id:latest.id,signed:signatures.some((row) => row.signer_role==='professor')};
+    }
+    return result;
+  });
+}
 async function findActivity(id) {
   return withDemoFallback(async () => { const [rows]=await db.execute(activitySelect+' WHERE a.id=?',[id]); return rows[0] || null; }, async () => {
     const row=memory.complementary_activities.find((item) => item.id===id);
@@ -102,11 +117,13 @@ async function changeDraft(id, sqlWork, demoWork) {
 }
 async function saveDraft(id, revision, data) {
   const check=(row) => { if (row.revision!==revision) throw conflict(); };
+  const changed=(row) => Object.keys(data).some((key) => String(row[key])!==String(data[key]));
   return changeDraft(id, async (connection,row) => {
     check(row);
+    if (!changed(row)) return;
     await connection.execute(`UPDATE complementary_activities SET progress=:progress,objective=:objective,description=:description,
       goals=:goals,activities=:activities,conclusions=:conclusions,revision=revision+1 WHERE id=:id`,{ id,...data });
-  }, (row) => { check(row); Object.assign(row,data,{ revision:row.revision+1 }); });
+  }, (row) => { check(row); if (changed(row)) Object.assign(row,data,{ revision:row.revision+1 }); });
 }
 async function addEvidenceBatch(id, rows) {
   return changeDraft(id, async (connection) => {
@@ -121,15 +138,32 @@ async function evidence(id) {
 async function versions(id) {
   return withDemoFallback(async () => { const [rows]=await db.execute('SELECT * FROM activity_versions WHERE activity_id=? ORDER BY version_number DESC',[id]); return rows; }, () => memory.activity_versions.filter((row) => row.activity_id===id).slice().reverse());
 }
-async function submit(id, revision, row) {
+async function saveVersion(id, revision, row, prepared=false) {
   const check=(item) => { if (item.revision!==revision) throw conflict(); };
+  const version={...row,delivery_state:prepared ? 'prepared' : 'submitted',prepared_revision:prepared ? revision+1 : null};
   return changeDraft(id, async (connection,item) => {
     check(item);
-    const keys=['activity_id','version_number','snapshot_json',...files];
-    const [result]=await connection.execute(`INSERT INTO activity_versions (${keys.join(',')}) VALUES (${keys.map((key) => ':'+key).join(',')})`,{ activity_id:id,...row });
-    await connection.execute("UPDATE complementary_activities SET status='submitted',submitted_at=NOW(),revision=revision+1 WHERE id=?",[id]);
+    const keys=['activity_id','version_number','snapshot_json','delivery_state','prepared_revision',...files];
+    const [result]=await connection.execute(`INSERT INTO activity_versions (${keys.join(',')}) VALUES (${keys.map((key) => ':'+key).join(',')})`,{ activity_id:id,...version });
+    await connection.execute(prepared ? 'UPDATE complementary_activities SET revision=revision+1 WHERE id=?'
+      : "UPDATE complementary_activities SET status='submitted',submitted_at=NOW(),revision=revision+1 WHERE id=?",[id]);
     return result.insertId;
-  }, (item) => { check(item); const result=put('activity_versions',{ activity_id:id,...row }); item.status='submitted'; item.revision++; return result; });
+  }, (item) => { check(item); const result=put('activity_versions',{ activity_id:id,...version }); if (!prepared) item.status='submitted'; item.revision++; return result; });
+}
+async function publishPrepared(id,revision,versionId) {
+  const check=(item,version,latestId) => {
+    if (item.revision!==revision || !version || version.id!==latestId || version.delivery_state!=='prepared' || version.prepared_revision!==revision) throw conflict();
+  };
+  return changeDraft(id,async (connection,item) => {
+    const [[version]]=await connection.execute('SELECT * FROM activity_versions WHERE id=? AND activity_id=? FOR UPDATE',[versionId,id]);
+    const [[latest]]=await connection.execute('SELECT MAX(id) AS id FROM activity_versions WHERE activity_id=?',[id]);
+    check(item,version,latest.id);
+    await connection.execute("UPDATE activity_versions SET delivery_state='submitted' WHERE id=?",[versionId]);
+    await connection.execute("UPDATE complementary_activities SET status='submitted',submitted_at=NOW(),revision=revision+1 WHERE id=?",[id]);
+  },(item) => {
+    const rows=memory.activity_versions.filter((row) => row.activity_id===id),version=rows.find((row) => row.id===versionId);
+    check(item,version,rows.at(-1)?.id);version.delivery_state='submitted';item.status='submitted';item.revision++;
+  });
 }
 async function reopen(id) {
   return withDemoFallback(async () => {
@@ -142,5 +176,6 @@ async function reopen(id) {
     row.status='draft'; row.revision++;
   });
 }
-module.exports = { grades,gradeCounts,addGrade:(row) => insertFile('grade_sheet_versions','assignment_id',row),
-  findActivity,listActivities,createActivity,saveDraft,addEvidenceBatch,evidence,versions,submit,reopen,metadata };
+module.exports = { grades,gradeCounts,gradeSummary,addGrade:(row) => insertFile('grade_sheet_versions','assignment_id',row),
+  findActivity,listActivities,createActivity,saveDraft,addEvidenceBatch,evidence,versions,
+  submit:(id,revision,row) => saveVersion(id,revision,row),prepare:(id,revision,row) => saveVersion(id,revision,row,true),publishPrepared,reopen,metadata };
