@@ -73,6 +73,11 @@ if (basePath) {
 }
 
 const appRoutes = express.Router();
+appRoutes.use('/vendor/pdfjs',express.static(path.join(__dirname,'../node_modules/pdfjs-dist/build'),{index:false}));
+appRoutes.use('/vendor/pdfjs/cmaps',express.static(path.join(__dirname,'../node_modules/pdfjs-dist/cmaps'),{index:false}));
+appRoutes.use('/vendor/pdfjs/standard_fonts',express.static(path.join(__dirname,'../node_modules/pdfjs-dist/standard_fonts'),{index:false}));
+appRoutes.use('/vendor/pdfjs/wasm',express.static(path.join(__dirname,'../node_modules/pdfjs-dist/wasm'),{index:false}));
+appRoutes.get('/vendor/signature-pad.js',(req,res) => res.sendFile(path.join(__dirname,'../node_modules/signature_pad/dist/signature_pad.umd.min.js')));
 appRoutes.use('/', authRoutes);
 appRoutes.use('/perfil', profileRoutes);
 appRoutes.use('/', require('./routes/academicRoutes'));
@@ -85,7 +90,7 @@ app.use(basePath || '/', appRoutes);
 
 if (basePath) {
   app.use((req, res, next) => {
-    const legacyPaths = ['/actividades', '/sabanas', '/evaluacion', '/perfil', '/admin', '/dashboard', '/reportes', '/login', '/logout'];
+    const legacyPaths = ['/actividades', '/sabanas', '/firmas', '/evaluacion', '/perfil', '/admin', '/dashboard', '/reportes', '/login', '/logout'];
     if (req.method === 'GET' && legacyPaths.some((legacyPath) => req.path === legacyPath || req.path.startsWith(`${legacyPath}/`))) {
       return res.redirect(urlFor(req.originalUrl));
     }

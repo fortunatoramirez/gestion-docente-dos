@@ -13,15 +13,17 @@
       <section class="academic-section"><h2><%= versions.length ? 'Nueva versión PDF' : 'Subir sábana PDF' %></h2>
         <form method="post" enctype="multipart/form-data" action="<%= urlFor('/sabanas/materias/'+assignment.id) %>" data-academic-form data-busy-message="Subiendo la sábana de calificaciones y conservando las versiones anteriores.">
           <input type="hidden" name="token" value="<%= token() %>">
+          <input type="hidden" name="csrf" value="<%= signatureCsrf %>">
           <label class="academic-drop" data-academic-drop data-max-files="1" data-max-mb="<%= maxUpload %>"><span>Archivo PDF</span><input type="file" name="files" accept="application/pdf,.pdf" required><small>Hasta <%= maxUpload %> MB</small></label>
           <ul class="academic-pending" data-pending-files></ul><p class="academic-error" data-file-error role="alert"></p>
+          <label class="signature-consent"><input type="checkbox" name="signed" value="1">Confirmo que este PDF ya incluye mi firma como profesor.</label>
           <button class="primary-button" type="submit">Guardar PDF</button>
         </form>
       </section>
     <% } %>
     <section class="academic-section"><h2>Historial de versiones</h2>
       <% if (!versions.length) { %><p class="muted">Sin PDF cargado.</p><% } %>
-      <ol class="academic-files"><% versions.forEach((file,index) => { %><li><div><a href="<%= urlFor('/sabanas/materias/'+assignment.id+'/versiones/'+file.id) %>"><%= file.original_name %></a><small><%= index===0 ? 'Versión actual' : 'Versión anterior' %> · <%= new Date(file.created_at).toLocaleString('es-MX',{ timeZone:'America/Tijuana' }) %> · <%= (Number(file.size_bytes)/1024/1024).toFixed(2) %> MB</small></div><% if (index===0) { %><span class="status-chip status-on">Actual</span><% } %></li><% }) %></ol>
+      <ol class="academic-files"><% versions.forEach((file,index) => { %><li><div><a href="<%= urlFor('/sabanas/materias/'+assignment.id+'/versiones/'+file.id) %>"><%= file.original_name %></a><small><%= index===0 ? 'Versión actual' : 'Versión anterior' %> · <%= new Date(file.created_at).toLocaleString('es-MX',{ timeZone:'America/Tijuana' }) %> · <%= (Number(file.size_bytes)/1024/1024).toFixed(2) %> MB</small><a class="table-link" href="<%= urlFor('/firmas/grade/'+file.id) %>">Firmas del documento</a></div><% if (index===0) { %><span class="status-chip status-on">Actual</span><% } %></li><% }) %></ol>
     </section>
   <% } %>
 </main><%- include('partials/academic-sidebar.html') %></div><%- include('partials/academic-overlay.html') %></body></html>

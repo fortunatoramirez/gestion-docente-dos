@@ -8,6 +8,7 @@ const Semester = require('../models/semesterModel');
 const Department = require('../department/model');
 const model = require('../academic/model');
 const storage = require('../academic/storage');
+const names = require('../academic/names');
 const pdf = require('../academic/pdf');
 const withLock = require('../academic/lock');
 const { periodText,validatePeriod,dateOnly } = require('../academic/period');
@@ -23,7 +24,7 @@ const uuid = (value) => typeof value==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4})
 const number = (value) => /^[1-9]\d*$/.test(String(value)) && Number.isSafeInteger(Number(value)) ? Number(value) : 0;
 const textFields = ['objective','description','goals','activities','conclusions'];
 
-router.use((req,res,next) => ['/sabanas','/actividades','/admin/configuracion'].some((prefix) => req.path===prefix || req.path.startsWith(prefix+'/')) ? next() : next('router'));
+router.use((req,res,next) => ['/sabanas','/actividades','/firmas','/admin/configuracion'].some((prefix) => req.path===prefix || req.path.startsWith(prefix+'/')) ? next() : next('router'));
 router.use(requireAuth,requirePasswordReady,handle(async (req,res,next) => {
   req.semester=await Semester.current();
   const head=await Department.getHead();
@@ -34,10 +35,13 @@ router.use(requireAuth,requirePasswordReady,handle(async (req,res,next) => {
   res.locals.maxUpload=MAX_UPLOAD_MB;
   res.locals.maxFiles=MAX_FILES_PER_UPLOAD_FIELD;
   res.locals.token=crypto.randomUUID;
+  req.session.signatureCsrf ||= crypto.randomBytes(32).toString('hex');
+  res.locals.signatureCsrf=req.session.signatureCsrf;
   res.locals.dateOnly=dateOnly;
   res.set('Cache-Control','private, no-store');
   return next();
 }));
+router.use('/firmas',require('./signatureRoutes'));
 
 async function selectedSemester(req) {
   const code=String(req.query.semestre || req.semester.code);
@@ -71,12 +75,18 @@ router.post('/sabanas/materias/:id', (req,res,next) => req.gradeOwner ? next() :
   try {
     if (!uuid(req.body.token) || req.files?.length!==1) throw fail('Selecciona un PDF y vuelve a intentar la carga.');
     const file=req.files[0];
+    if (req.body.signed==='1' && (typeof req.body.csrf!=='string' || req.body.csrf!==req.session.signatureCsrf)) throw fail('Vuelve a abrir la sábana antes de registrar su firma.',403);
     if (!file.size || file.originalname.length>255 || /[\x00-\x1f\x7f]/.test(file.originalname)) throw fail('El nombre o el contenido del archivo no es válido.');
     try { await withLock('pdf-validation',() => pdf.validatePdf(file)); } catch (error) { throw fail(error.message); }
     await withLock('grade-'+req.assignment.id,async () => {
       if ((await model.grades(req.assignment.id)).some((row) => row.upload_token===req.body.token)) return;
+      const hash=req.body.signed==='1' ? crypto.createHash('sha256').update(await fs.readFile(file.path)).digest('hex') : null;
+      file.originalname=names.gradeName(req.assignment);
       stored=await storage.store('grade',req.assignment,file);
-      await model.addGrade({ assignment_id:req.assignment.id,upload_token:req.body.token,...stored });
+      const signature=hash ? {previous_signature_id:null,signer_id:req.session.professor.id,signer_name:req.assignment.professor_name,
+        signer_role:'professor',method:'upload',request_token:req.body.token,source_sha256:hash,result_sha256:hash,placement_json:null,
+        ...stored,original_name:names.signedName(stored.original_name,'professor')} : null;
+      await model.addGrade({ assignment_id:req.assignment.id,upload_token:req.body.token,...stored,signature });
       stored=null;
     });
     req.session.reportSuccessMessage=`Sábana de calificaciones guardada: ${req.assignment.subject_name} (${req.assignment.group_code}). Se conservaron las versiones anteriores.`;
@@ -87,7 +97,8 @@ router.post('/sabanas/materias/:id', (req,res,next) => req.gradeOwner ? next() :
 router.get('/sabanas/materias/:id/versiones/:version',handle(async (req,res) => {
   const file=(await model.grades(req.assignment.id)).find((row) => row.id===number(req.params.version));
   if (!file) throw missing();
-  return storage.download(file,res);
+  const signatures=await require('../academic/signatureModel').list('grade',file.id);
+  return storage.download(req.query.original==='1' ? file : signatures.at(-1) || file,res);
 }));
 
 router.get('/actividades',handle(async (req,res) => {
@@ -130,7 +141,7 @@ router.get('/actividades/:id',handle(activityView));
 function formData(body,required) {
   const data={};
   const progress=String(body.progress ?? '');
-  if (!/^\d{1,3}$/.test(progress) || Number(progress)>100) throw fail('El porcentaje de avance debe ser un número entero entre 0 y 100.');
+  if (!/^(?:[1-9]0|100)$/.test(progress)) throw fail('Selecciona un porcentaje de avance: 10, 20, 30, 40, 50, 60, 70, 80, 90 o 100.');
   data.progress=Number(progress);
   for (const field of textFields) {
     data[field]=String(body[field] || '').trim();
@@ -155,7 +166,7 @@ router.post('/actividades/:id',handle(async (req,res) => {
       const previous=await model.versions(activity.id);
       const version=previous.length+1;
       const semester=await Semester.findByCode(activity.semester);
-      const snapshot={ professor_name:activity.full_name,head_name:head.full_name,project_name:activity.project_name,period:periodText(semester),
+      const snapshot={ professor_name:activity.full_name,head_name:head.full_name,head_id:head.id,project_name:activity.project_name,period:periodText(semester),
         progress:data.progress,...data,semester:activity.semester,period_start:dateOnly(semester.period_start),period_end:dateOnly(semester.period_end),
         attachments:evidence.map((file,index) => `${index+1}. ${file.original_name}`).join('\n') || 'Sin documentos anexados.',
         evidence:evidence.map((file) => ({ id:file.id,name:file.original_name })),submitted_at:new Date().toISOString() };
@@ -163,7 +174,7 @@ router.post('/actividades/:id',handle(async (req,res) => {
         const bytes=await pdf.createPdf(snapshot);
         generated=path.join(tempUploadRoot,'activity-'+crypto.randomUUID()+'.pdf');
         await fs.writeFile(generated,bytes);
-        const name=`${activity.activity_code}_reporte_final_v${version}.pdf`;
+        const name=names.reportName(activity,version);
         stored=await storage.store('pdf',activity,{ path:generated,originalname:name,mimetype:'application/pdf',size:bytes.length });
         await model.submit(activity.id,activity.revision,{ version_number:version,snapshot_json:JSON.stringify(snapshot),...stored });
         stored=null;
@@ -194,6 +205,7 @@ router.post('/actividades/:id/evidencias',(req,res,next) => req.activity.status=
       for (let index=0;index<req.files.length;index++) {
         const token=crypto.createHash('sha256').update(req.body.token+':'+index).digest('hex').slice(0,36);
         if (old.some((file) => file.upload_token===token)) continue;
+        req.files[index].originalname=names.evidenceName(req.activity,old.length+rows.length+1,req.files[index].originalname);
         const file=await storage.store('evidence',req.activity,req.files[index]);
         stored.push(file); rows.push({ activity_id:req.activity.id,upload_token:token,...file });
       }
@@ -210,7 +222,9 @@ router.get('/actividades/:id/evidencias/:file',handle(async (req,res) => {
 }));
 router.get('/actividades/:id/pdf/:version',handle(async (req,res) => {
   const file=(await model.versions(req.activity.id)).find((row) => row.id===number(req.params.version));
-  if (!file) throw missing(); return storage.download(file,res);
+  if (!file) throw missing();
+  const signatures=await require('../academic/signatureModel').list('activity',file.id);
+  return storage.download(req.query.original==='1' ? file : signatures.at(-1) || file,res);
 }));
 
 async function renderSettings(req,res,error=null,values=null) {

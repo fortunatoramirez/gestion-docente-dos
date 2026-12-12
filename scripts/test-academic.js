@@ -33,6 +33,7 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     await connection.execute("INSERT INTO academic_semesters(code,label,is_current) VALUES ('2026-3','Agosto-diciembre 2026',1),('2027-1','Siguiente',0)");
     await connection.query('ALTER TABLE academic_semesters DROP COLUMN period_start,DROP COLUMN period_end,DROP COLUMN period_label');
     await require('./migrate-academic')(); await require('./migrate-academic')();
+    await require('./migrate-signatures')(); await require('./migrate-signatures')();
   }
   pool=require('../src/config/database');
   const model=require('../src/academic/model');
@@ -67,7 +68,7 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
   const course=await Assignment.create({ professor_id:teacher.id,subject_id:subject,group_code:'BT1',career:null,semester:'2026-3',active:1 });
   const gradePath='/sabanas/materias/'+course;
   let activityId,activityPath,firstVersion,firstBytes;
-  const fields={ progress:'85',objective:'Objetivo del proyecto.',description:'Descripción completa del proyecto.',goals:'Dos metas cuantificables.',activities:'Actividades realizadas y documentadas.',conclusions:'Conclusiones del trabajo realizado.' };
+  const fields={ progress:'80',objective:'Objetivo del proyecto.',description:'Descripción completa del proyecto.',goals:'Dos metas cuantificables.',activities:'Actividades realizadas y documentadas.',conclusions:'Conclusiones del trabajo realizado.' };
   function filesForm(files,token=crypto.randomUUID()) {
     const form=new FormData(); form.set('token',token);
     for (const [name,bytes] of files) form.append('files',new Blob([bytes]),name);
@@ -141,7 +142,7 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     assert.equal((await request(upload,teacher,filesForm([['tres.txt','evidencia 3']]))).status,302);
     assert.equal((await model.evidence(activityId)).length,3);
     assert.equal((await request(activityPath,teacher,{ ...fields,action:'draft',revision:'0' })).status,409);
-    assert.equal((await request(activityPath,teacher,{ ...fields,progress:'101',action:'draft',revision:String(await currentRevision()) })).status,422);
+    for (const progress of ['0','1','11','85','101','20.5']) assert.equal((await request(activityPath,teacher,{ ...fields,progress,action:'draft',revision:String(await currentRevision()) })).status,422);
     assert.equal((await request(activityPath,teacher,{ ...fields,objective:'',action:'submit',revision:String(await currentRevision()) })).status,422);
     assert.equal((await request(activityPath,teacher,{ ...fields,action:'draft',revision:String(await currentRevision()) })).status,302);
     const autosave=await fetch(origin+prefix+activityPath,{ method:'POST',headers:{ Cookie:teacher.cookie,Accept:'application/json' },body:new URLSearchParams({ ...fields,action:'draft',revision:String(await currentRevision()) }) });
@@ -167,7 +168,7 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     const versions=await model.versions(activityId); assert.equal(versions.length,1); firstVersion=versions[0];
     const snapshot=JSON.parse(firstVersion.snapshot_json);
     assert.equal(snapshot.professor_name,'DOCENTE DE PRUEBA'); assert.equal(snapshot.head_name,'JEFE DE PRUEBA');
-    assert.equal(snapshot.period,'AGOSTO-DICIEMBRE 2026'); assert.equal(snapshot.evidence.length,3); assert(snapshot.attachments.includes('tres.txt'));
+    assert.equal(snapshot.period,'AGOSTO-DICIEMBRE 2026'); assert.equal(snapshot.evidence.length,3); assert(snapshot.attachments.includes('R721_PROYECTOS_DE_INVESTIGACION_TEST-P_2026-3_evidencia_03.txt'));
     firstBytes=Buffer.from(await (await request(activityPath+'/pdf/'+firstVersion.id,head)).arrayBuffer());
     const document=await PDFDocument.load(firstBytes); assert(document.getPageCount()>0);
     if (realPdf) { assert(document.getPageCount()>=2); assert(document.getTitle().includes('Actividades Complementarias')); }
@@ -184,6 +185,76 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     assert.deepEqual(Buffer.from(await (await request(activityPath+'/pdf/'+firstVersion.id,teacher)).arrayBuffer()),firstBytes);
     if (sql) { await require('./migrate-academic')(); assert.equal((await model.versions(activityId)).length,2); }
     assert.equal((await request('/admin',other)).status,403,'Head remains non-administrator');
+  });
+  await t.test('firmas visuales, PDF externos intactos, permisos y versiones inmutables',async () => {
+    const signatures=require('../src/academic/signatureModel');
+    const image=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAHgAAAAoAQMAAAAPJKxmAAAABlBMVEUAAAAAAAClZ7nPAAAAAnRSTlMA/1uRIrUAAACrSURBVHic3VAxDsIwDHSUqmFALWMHBDyBsUOl8pQ8oSOjn5an9Akd2cB3TnkCA1Zl+3yXOFeRH0SvyHHd8cyuf+14W5CnS4WhnFGWVHGUDqUEddzaxFQqxfERPWbZ8SCiUMndsZUHVCAQmZ+Bg+NCyUmk8fVK8sYruJ6Hs3c+bXkKygacMXxcATPwjlQ3RX/FSgsjzNH8c0SG4zddXDfkZNzMJYnT8P1l/xofItobtRkSpHEAAAAASUVORK5CYII=','base64');
+    const grade=(await model.grades(course))[0];
+    const gradeSignature='/firmas/grade/'+grade.id;
+    const document=await PDFDocument.load(await storage.read(grade));
+    const {width,height}=document.getPage(0).getSize();
+    const placement=JSON.stringify({page:1,x:.15,y:.6,width:.25,height:.25*width/height/3});
+    async function signatureForm(route,user,method='draw',file=null) {
+      const response=await request(route,user); assert.equal(response.status,200);
+      const html=await response.text(),form=new FormData();
+      for (const name of ['csrf','token','source_hash','source_id']) { const value=html.match(new RegExp('name="'+name+'" value="([^"]*)"'));assert(value,'Missing '+name);form.set(name,value[1]); }
+      form.set('consent','1');form.set('method',method);
+      if (method==='draw') form.set('image_data','data:image/png;base64,'+image.toString('base64'));
+      form.set('placement',placement);
+      if (file) form.set('files',new Blob([file[1]]),file[0]);
+      return form;
+    }
+    assert.equal((await request(gradeSignature,other)).status,200,'Current head may inspect but not sign other grade sheets');
+    assert.equal((await request(gradeSignature,other,new FormData())).status,403);
+    const denied=await signatureForm(gradeSignature,teacher);denied.set('csrf','invalid');
+    assert.equal((await request(gradeSignature,teacher,denied)).status,403);
+    const stale=await signatureForm(gradeSignature,teacher);stale.set('source_hash','0'.repeat(64));
+    assert.equal((await request(gradeSignature,teacher,stale)).status,409);
+    const malformed=await signatureForm(gradeSignature,teacher);malformed.set('placement','{}');
+    assert.equal((await request(gradeSignature,teacher,malformed)).status,422);
+    const drawing=await signatureForm(gradeSignature,teacher);
+    assert.equal((await request(gradeSignature,teacher,drawing)).status,302);
+    assert.equal((await request(gradeSignature,teacher,drawing)).status,302,'Safe retry is idempotent');
+    const signed=(await signatures.list('grade',grade.id))[0];assert.equal(signed.method,'draw');assert.equal(signed.signer_id,teacher.id);
+    const signedBytes=await storage.read(signed);assert.notDeepEqual(signedBytes,await storage.read(grade));
+    assert.deepEqual(Buffer.from(await (await request(gradeSignature+'/documento?original=1',teacher)).arrayBuffer()),await storage.read(grade));
+    assert.deepEqual(Buffer.from(await (await request(gradePath+'/versiones/'+grade.id,teacher)).arrayBuffer()),signedBytes);
+    assert.equal((await request(gradeSignature,teacher,new FormData())).status,403,'A new signature attempt cannot reuse a signed role');
+    const version=(await model.versions(activityId))[0],route='/firmas/activity/'+version.id;
+    assert.equal((await request(route,other,new FormData())).status,403,'Head cannot sign before professor');
+    assert.equal((await request(route,admin,new FormData())).status,403,'Administration does not impersonate signers');
+    const activityOriginal=await storage.read(version);
+    const originalDoc=await PDFDocument.load(activityOriginal),size=originalDoc.getPage(0).getSize();
+    const activityPlacement=JSON.stringify({page:1,x:.15,y:.6,width:.25,height:.25*size.width/size.height/3});
+    const imageForm=await signatureForm(route,teacher,'image',['firma.png',image]);imageForm.set('placement',activityPlacement);
+    assert.equal((await request(route,teacher,imageForm)).status,302);
+    const professorSignature=(await signatures.list('activity',version.id))[0];
+    assert.equal(professorSignature.method,'image');
+    const originalSigned=await storage.read(professorSignature),external=await PDFDocument.load(originalSigned);
+    external.getPage(0).drawText('Head signature supplied externally',{x:80,y:50,size:10});
+    const externalBytes=Buffer.from(await external.save());
+    const externalForm=await signatureForm(route,other,'upload',['firmado.pdf',externalBytes]);
+    await Department.setHead(head.id);
+    assert.equal((await request(route,other,externalForm)).status,404,'Revoking head takes effect immediately');
+    await Department.setHead(other.id);
+    assert.equal((await request(route,other,externalForm)).status,302);
+    const chain=await signatures.list('activity',version.id);assert.equal(chain.length,2);assert.equal(chain[1].previous_signature_id,chain[0].id);
+    assert.deepEqual(await storage.read(chain[1]),externalBytes,'Uploaded signed PDFs remain byte-for-byte intact');
+    assert.deepEqual(await storage.read(version),activityOriginal,'Original unsigned version is not changed');
+    assert.deepEqual(await storage.read(professorSignature),originalSigned,'Professor signed copy is retained after head signs');
+    assert.equal((await request(activityPath+'/corregir',teacher,{})).status,302);
+    assert.equal((await request(route,teacher)).status,200,'Signed historical copies remain available during correction');
+    assert.equal((await request(activityPath,teacher,{...fields,action:'submit',revision:String(await currentRevision())})).status,302);
+    const replacement=(await model.versions(activityId))[0];assert.equal((await signatures.list('activity',replacement.id)).length,0,'Corrections never inherit signatures');
+    assert.deepEqual(await storage.read(chain[1]),externalBytes);
+    const uploaded=await makePdf('Previously signed grade sheet');
+    const initial=filesForm([['already-signed.pdf',uploaded]]);
+    const html=await (await request(gradePath,teacher)).text();initial.set('csrf',html.match(/name="csrf" value="([^"]+)"/)[1]);initial.set('signed','1');
+    assert.equal((await request(gradePath,teacher,initial)).status,302);
+    const newGrade=(await model.grades(course))[0],registered=await signatures.list('grade',newGrade.id);
+    assert.equal(registered.length,1);assert.equal(registered[0].method,'upload');assert.deepEqual(await storage.read(registered[0]),uploaded);
+    assert.equal((await request('/firmas/grade/'+grade.id,teacher,stale)).status,409,'Superseded grade sheets cannot receive new signatures');
+    if (sql) await require('./migrate-signatures')();
   });
   await t.test('cambio de semestre durante una carga y consulta histórica protegida',async () => {
     const filesBefore=(await fs.readdir(uploads,{ recursive:true })).sort();
@@ -206,7 +277,7 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     pdf.createPdf=async (snapshot) => { const bytes=await originalPdf(snapshot); await switchSemester('2027-1'); return bytes; };
     try { assert.equal((await request(activityPath,teacher,{ ...fields,action:'submit',revision:String(await currentRevision()) })).status,409); }
     finally { pdf.createPdf=originalPdf; }
-    assert.equal((await model.versions(activityId)).length,2,'A submission must not be registered in a closed semester');
+    assert.equal((await model.versions(activityId)).length,3,'A submission must not be registered in a closed semester');
     assert.deepEqual(await fs.readdir(path.join(uploads,'tmp')),[]);
     assert.deepEqual((await fs.readdir(uploads,{ recursive:true })).sort(),filesBefore,'Semester races must not leave orphan files');
   });

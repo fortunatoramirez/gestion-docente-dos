@@ -13,15 +13,23 @@ function metadata(row) { return Object.fromEntries(files.map((key) => [key,row[k
 async function insertFile(table, parent, row) {
   const keys=[parent, ...(table === 'activity_versions' ? ['version_number','snapshot_json'] : ['upload_token']), ...files];
   return withDemoFallback(async () => {
-    const [result] = await db.execute(`INSERT INTO ${table} (${keys.join(',')})
+    const connection=await db.getConnection();
+    try {
+    await connection.beginTransaction();
+    const [result] = await connection.execute(`INSERT INTO ${table} (${keys.join(',')})
       SELECT ${keys.map((key) => ':'+key).join(',')} FROM teaching_assignments a JOIN professors p ON p.id=a.professor_id
-      WHERE a.id=:assignment_id AND ${currentAssignmentCondition}`, row);
+      WHERE a.id=:assignment_id AND p.active=1 AND ${currentAssignmentCondition}`, row);
     if (!result.affectedRows) throw conflict();
+    if (row.signature) await require('./signatureModel').insertRecord(connection,'grade',result.insertId,row.signature);
+    await connection.commit();
     return result.insertId;
+    } catch (error) { await connection.rollback();throw error; } finally { connection.release(); }
   }, async () => {
     const assignment=await Assignment.findByIdAdmin(row.assignment_id);
-    if (!assignment || !await Assignment.findByIdForProfessor(assignment.id,assignment.professor_id)) throw conflict();
-    return put(table, row);
+    if (!assignment || !(await Professor.findById(assignment.professor_id))?.active || !await Assignment.findByIdForProfessor(assignment.id,assignment.professor_id)) throw conflict();
+    const id=put(table, row);
+    if (row.signature) await require('./signatureModel').insertRecord(null,'grade',id,row.signature);
+    return id;
   });
 }
 async function grades(assignmentId) {

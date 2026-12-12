@@ -23,7 +23,7 @@ async function validatePdf(file) {
 function renderDocx(snapshot) {
   const template=require('node:fs').readFileSync(path.join(__dirname,'../../templates/activities-template.docx'));
   const document=new Docxtemplater(new PizZip(template), { paragraphLoop:true,linebreaks:true,nullGetter:() => '' });
-  document.render(snapshot);
+  document.render({ ...snapshot,...Object.fromEntries(Array.from({length:10},(_,index) => ['p'+((index+1)*10),Number(snapshot.progress)===(index+1)*10])) });
   return document.getZip().generate({ type:'nodebuffer',compression:'DEFLATE' });
 }
 async function createPdf(snapshot) {

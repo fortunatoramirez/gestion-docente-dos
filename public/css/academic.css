@@ -31,6 +31,17 @@
 .academic-error { color: #9a3028; font-size: .9rem; }
 .academic-correction { display: inline-block; margin: 10px 0 0 12px; }
 .academic-main .table-scroll { margin-top: 12px; }
+.signature-modes { display:flex; flex-wrap:wrap; gap:12px 24px; border:0; padding:0; margin:16px 0 24px; }
+.signature-modes legend { font-weight:700; margin-bottom:10px; }
+.academic-main .signature-modes label, .academic-main .signature-consent { display:flex; align-items:center; gap:8px; }
+.academic-main .signature-modes input, .academic-main .signature-consent input { width:18px; height:18px; flex-shrink:0; margin:0; }
+.signature-pad-frame { width:min(100%,620px); height:182px; border:1px solid #7796af; background:white; margin-bottom:12px; }
+.signature-pad-frame canvas { display:block; width:100%; height:180px; touch-action:none; }
+.signature-pdf-stage { position:relative; max-width:780px; width:100%; background:white; border:1px solid #7894a9; touch-action:none; overflow:hidden; }
+.signature-pdf-stage:focus-visible { outline:3px solid #2d7cb0; outline-offset:3px; }
+.signature-pdf-stage canvas { display:block; width:100%; height:100%; }
+.signature-pdf-stage img { position:absolute; object-fit:contain; outline:1px dashed #16609b; pointer-events:none; }
+.signature-consent { margin:24px 0 12px; line-height:1.6; }
 @media (max-width: 920px) {
   .academic-layout { grid-template-columns: minmax(0, 1fr); }
   .academic-main { grid-row: 2; padding: 24px; }
