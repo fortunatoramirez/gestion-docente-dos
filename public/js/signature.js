@@ -6,7 +6,7 @@ if (form) {
   const preview=form.querySelector('[data-signature-preview]'),pageSelect=form.querySelector('[data-signature-page]'),size=form.querySelector('[data-signature-size]');
   const imageInput=form.querySelector('[data-signature-image]'),pdfInput=form.querySelector('[data-signed-pdf]'),status=form.querySelector('[data-preview-status]');
   const pad=new window.SignaturePad(padCanvas,{penColor:'#111111',minWidth:1,maxWidth:2.5});
-  let pdf,viewport,rendering=false,busy=false,image=null,mode='draw',position={x:.15,y:.65,width:.25,height:.08},loadedPage=0,imageGeneration=0;
+  let pdf,pdfLoading,viewport,rendering=false,busy=false,image=null,mode='draw',position={x:.15,y:.65,width:.25,height:.08},loadedPage=0,imageGeneration=0;
   function resizePad() {
     const data=pad.toData(),ratio=Math.min(window.devicePixelRatio || 1,2),width=padCanvas.parentElement.clientWidth;
     if (!width) return;
@@ -14,7 +14,7 @@ if (form) {
   }
   new ResizeObserver(resizePad).observe(padCanvas.parentElement); resizePad();
   function modeValue() { return form.querySelector('[name="method"]:checked').value; }
-  function ready() { submit.disabled=busy || (mode!=='upload' && (!viewport || !image || rendering || loadedPage!==Number(pageSelect.value))) || (mode==='upload' && !pdfInput.files.length); }
+  function ready() { submit.disabled=busy || (mode!=='upload' && (!viewport || !image || rendering || loadedPage!==Number(pageSelect.value))) || (mode==='upload' && (!pdfInput.files.length || !pdfInput.validity.valid)); }
   function place() {
     if (!image || !viewport) { preview.hidden=true; ready(); return; }
     let width=Number(size.value)/100,height=width*viewport.width/viewport.height*image.height/image.width;
@@ -57,13 +57,25 @@ if (form) {
     } catch { viewport=null;status.textContent='No fue posible mostrar el PDF. Puedes descargarlo y subir una copia firmada.'; }
     finally {rendering=false;place();if (wanted!==Number(pageSelect.value)) render();}
   }
+  async function ensurePdf() {
+    if (pdf) {if (!viewport || loadedPage!==Number(pageSelect.value)) await render();return;}
+    if (pdfLoading) return pdfLoading;
+    pdfLoading=(async () => {
+      try {pdf=await loadPdf(form.dataset.previewUrl,form.dataset.vendor);await render();}
+      catch {status.textContent='No fue posible mostrar el PDF. Puedes descargarlo y subir una copia firmada.';ready();}
+      finally {pdfLoading=null;}
+    })();
+    return pdfLoading;
+  }
   function changeMode() {
     mode=modeValue();imageGeneration++;error.textContent='';image=null;preview.hidden=true;
     form.querySelectorAll('[data-mode]').forEach((panel) => {panel.hidden=panel.dataset.mode!==mode;panel.querySelectorAll('input').forEach((input) => {input.disabled=panel.hidden;input.required=!panel.hidden;});});
     form.querySelector('[data-placement-panel]').hidden=mode==='upload';
+    submit.textContent=mode==='upload' ? (form.dataset.prepared==='1' ? 'Guardar PDF firmado y continuar al envío' : 'Guardar PDF firmado')
+      : (form.dataset.prepared==='1' ? 'Guardar firma y continuar al envío' : 'Guardar firma');
     if (mode==='draw') {resizePad();drawing();}
     if (mode==='image' && imageInput.files.length) imageInput.dispatchEvent(new Event('change'));
-    ready();
+    ready();if (mode!=='upload') ensurePdf();
   }
   form.querySelectorAll('[name="method"]').forEach((radio) => radio.addEventListener('change',changeMode));
   imageInput.addEventListener('change',async () => {
@@ -74,7 +86,12 @@ if (form) {
       await setImage(data);
     } catch {error.textContent='No fue posible abrir esta imagen.';}
   });
-  pdfInput.addEventListener('change',ready);pageSelect.addEventListener('change',render);size.addEventListener('input',place);
+  pdfInput.addEventListener('change',() => {
+    const file=pdfInput.files[0];
+    const message=file && (!/\.pdf$/i.test(file.name) || !file.size || file.size>Number(form.dataset.maxPdfMb)*1024*1024)
+      ? 'Selecciona un PDF con contenido de hasta '+form.dataset.maxPdfMb+' MB.' : '';
+    pdfInput.setCustomValidity(message);error.textContent=message;ready();
+  });pageSelect.addEventListener('change',render);size.addEventListener('input',place);
   function move(event) {
     if (!image || rendering) return;const rect=stage.getBoundingClientRect();
     position.x=(event.clientX-rect.left)/rect.width-position.width/2;position.y=(event.clientY-rect.top)/rect.height-position.height/2;place();
@@ -89,12 +106,8 @@ if (form) {
     if (busy || submit.disabled) {event.preventDefault();return;}
     if (mode==='draw' && pad.isEmpty()) {event.preventDefault();error.textContent='Dibuja tu firma.';return;}
     busy=true;ready();const overlay=document.querySelector('[data-academic-overlay]');
-    overlay.querySelector('[data-academic-message]').textContent='Guardando la firma y conservando el PDF original.';overlay.hidden=false;
+    overlay.querySelector('[data-academic-message]').textContent=mode==='upload' ? 'Subiendo el PDF firmado y conservando el original.' : 'Guardando la firma y conservando el PDF original.';overlay.hidden=false;
   });
   window.addEventListener('pageshow',() => {busy=false;ready();});
   changeMode();
-  try {
-    pdf=await loadPdf(form.dataset.previewUrl,form.dataset.vendor);
-    await render();
-  } catch {status.textContent='No fue posible mostrar el PDF. Puedes descargarlo y subir una copia firmada.';ready();}
 }

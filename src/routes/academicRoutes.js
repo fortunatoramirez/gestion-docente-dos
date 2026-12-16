@@ -175,8 +175,9 @@ function formData(body,required) {
   return data;
 }
 router.post('/actividades/:id',handle(async (req,res) => {
-  if (!['draft','sign','submit'].includes(req.body.action) || !/^\d+$/.test(String(req.body.revision))) throw fail('Vuelve a abrir el reporte antes de guardarlo.');
+  if (!['draft','sign','sign_external','submit'].includes(req.body.action) || !/^\d+$/.test(String(req.body.revision))) throw fail('Vuelve a abrir el reporte antes de guardarlo.');
   const data=formData(req.body,req.body.action!=='draft');
+  const preparingSignature=['sign','sign_external'].includes(req.body.action);
   let stored,signatureVersion;
   let generated;
   try {
@@ -193,7 +194,7 @@ router.post('/actividades/:id',handle(async (req,res) => {
       const preserveSigned=prepared && (await signatures.list('activity',prepared.id)).length>0;
       if (prepared?.delivery_state==='prepared' && prepared.prepared_revision===activity.revision && frozen.head_id===head.id && frozen.head_name===head.full_name
         && (frozen.signature_name_order==='given_first' || preserveSigned)) {
-        if (req.body.action==='sign') signatureVersion=prepared.id;
+        if (preparingSignature) signatureVersion=prepared.id;
         else await model.publishPrepared(activity.id,activity.revision,prepared.id);
         return;
       }
@@ -204,7 +205,7 @@ router.post('/actividades/:id',handle(async (req,res) => {
         progress:data.progress,...data,semester:activity.semester,period_start:dateOnly(semester.period_start),period_end:dateOnly(semester.period_end),
         attachments:evidence.map((file,index) => `${index+1}. ${file.original_name}`).join('\n') || 'Sin documentos anexados.',
         evidence:evidence.map((file) => ({ id:file.id,name:file.original_name })),
-        prepared_at:req.body.action==='sign' ? new Date().toISOString() : null,submitted_at:req.body.action==='submit' ? new Date().toISOString() : null };
+        prepared_at:preparingSignature ? new Date().toISOString() : null,submitted_at:req.body.action==='submit' ? new Date().toISOString() : null };
       try {
         const bytes=await pdf.createPdf(snapshot);
         generated=path.join(tempUploadRoot,'activity-'+crypto.randomUUID()+'.pdf');
@@ -212,7 +213,7 @@ router.post('/actividades/:id',handle(async (req,res) => {
         const name=names.reportName(activity,version);
         stored=await storage.store('pdf',activity,{ path:generated,originalname:name,mimetype:'application/pdf',size:bytes.length });
         const row={version_number:version,snapshot_json:JSON.stringify(snapshot),...stored};
-        if (req.body.action==='sign') signatureVersion=await model.prepare(activity.id,activity.revision,row);
+        if (preparingSignature) signatureVersion=await model.prepare(activity.id,activity.revision,row);
         else await model.submit(activity.id,activity.revision,row);
         stored=null;
       } catch (error) {
@@ -224,7 +225,7 @@ router.post('/actividades/:id',handle(async (req,res) => {
     if (req.body.action==='draft' && req.get('Accept')==='application/json') {
       return res.json({ revision:(await model.findActivity(req.activity.id)).revision });
     }
-    if (signatureVersion) return res.redirect('/firmas/activity/'+signatureVersion);
+    if (signatureVersion) return res.redirect('/firmas/activity/'+signatureVersion+(req.body.action==='sign_external' ? '?metodo=upload' : ''));
     return res.redirect('/actividades/'+req.activity.id+'?guardado=1');
   } finally { if (generated) await fs.rm(generated,{ force:true }).catch(() => {}); }
 }));

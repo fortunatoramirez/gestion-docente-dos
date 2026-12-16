@@ -5,7 +5,7 @@
   <% if (saved) { %><div class="notice notice-success" role="status">Firma guardada. Se conservó el PDF original.</div><% } %>
   <% if (uploaded && role) { %><div class="notice notice-success" role="status">Sábana guardada. Falta tu firma.</div><% } %>
   <% if (doc.delivery_state==='prepared') { %><div class="notice notice-warning" role="status"><strong>Reporte pendiente de envío.</strong> Todavía no se ha entregado al departamento.</div><% } %>
-  <div class="form-actions"><a class="ghost-button" href="<%= urlFor(signaturePath+'/vista-previa') %>">Vista previa</a><a class="primary-button" href="<%= urlFor(signaturePath+'/documento') %>" download="<%= signatures.at(-1)?.original_name || doc.original_name %>">Descargar PDF<%= signatures.length ? ' firmado' : '' %></a><a class="ghost-button" href="<%= urlFor(signaturePath+'/documento?original=1') %>" download="<%= doc.original_name %>">PDF original</a></div>
+  <div class="form-actions"><a class="ghost-button" href="<%= urlFor(signaturePath+'/vista-previa') %>">Vista previa</a><a class="primary-button" href="<%= urlFor(signaturePath+'/documento') %>" download="<%= signatures.at(-1)?.original_name || doc.original_name %>"><%= role && initialMethod==='upload' ? 'Descargar para firmar' : 'Descargar PDF'+(signatures.length ? ' firmado' : '') %></a><a class="ghost-button" href="<%= urlFor(signaturePath+'/documento?original=1') %>" download="<%= doc.original_name %>">PDF original</a></div>
   <section class="academic-section"><h2>Estado de firmas</h2>
     <ul class="academic-files"><% ['professor',...(doc.activity_id ? ['head'] : [])].forEach((signerRole) => { const signed=signatures.find((row) => row.signer_role===signerRole); %>
       <li><div><strong><%= signerRole==='head' ? 'Jefatura de departamento' : 'Profesor' %></strong><% if (signed) { %><small><%= signed.signer_name %> · <%= new Date(signed.created_at).toLocaleString('es-MX',{timeZone:'America/Tijuana'}) %></small><small><%= signed.method==='upload' ? 'PDF firmado externamente; firma no validada con certificado por la plataforma.' : 'Firma visual sin certificado digital.' %></small><a href="<%= urlFor(signaturePath+'/vista-previa?firma='+signed.id) %>">Ver esta copia</a> · <a href="<%= urlFor(signaturePath+'/documento?firma='+signed.id) %>" download="<%= signed.original_name %>">Descargar esta copia</a><% } %></div><span class="status-chip <%= signed ? 'status-on' : 'status-warning' %>"><%= signed ? 'Firmado' : 'Pendiente' %></span></li>
@@ -13,24 +13,24 @@
   </section>
   <% if (role) { %>
   <section class="academic-section"><h2><%= role==='head' ? 'Firma de jefatura' : 'Firma del profesor' %></h2>
-    <form method="post" action="<%= urlFor(signaturePath) %>" enctype="multipart/form-data" data-signature-form data-preview-url="<%= urlFor(signaturePath+'/documento') %>" data-vendor="<%= urlFor('/vendor/pdfjs/') %>">
+    <form method="post" action="<%= urlFor(signaturePath) %>" enctype="multipart/form-data" data-signature-form data-preview-url="<%= urlFor(signaturePath+'/documento') %>" data-vendor="<%= urlFor('/vendor/pdfjs/') %>" data-prepared="<%= doc.delivery_state==='prepared' ? '1' : '0' %>" data-max-pdf-mb="<%= maxUpload %>">
       <input type="hidden" name="csrf" value="<%= csrf %>"><input type="hidden" name="token" value="<%= token() %>"><input type="hidden" name="source_hash" value="<%= sourceHash %>"><input type="hidden" name="source_id" value="<%= sourceId %>">
       <input type="hidden" name="image_data"><input type="hidden" name="placement">
       <fieldset class="signature-modes"><legend>Firma</legend>
-        <% [['draw','Dibujar firma'],['image','Cargar imagen'],['upload','Subir PDF firmado']].forEach(([value,label]) => { %><label><input type="radio" name="method" value="<%= value %>" <%= value==='draw' && !info.certified ? 'checked' : value==='upload' && info.certified ? 'checked' : '' %> <%= info.certified && value!=='upload' ? 'disabled' : '' %>><%= label %></label><% }) %>
+        <% [['draw','Dibujar firma'],['image','Cargar imagen'],['upload','Subir PDF firmado']].forEach(([value,label]) => { %><label><input type="radio" name="method" value="<%= value %>" <%= value===initialMethod ? 'checked' : '' %> <%= info.certified && value!=='upload' ? 'disabled' : '' %>><%= label %></label><% }) %>
       </fieldset>
       <% if (info.certified) { %><p class="notice">El PDF contiene una firma con certificado; se conservará mediante una nueva carga firmada externamente.</p><% } %>
-      <div data-mode="draw"><div class="signature-pad-frame"><canvas data-signature-pad aria-label="Dibujar mi firma"></canvas></div><button class="ghost-button" type="button" data-clear-signature>Limpiar firma</button></div>
-      <label data-mode="image" hidden>Imagen de mi firma<input type="file" name="files" accept="image/png,image/jpeg,.png,.jpg,.jpeg" data-signature-image disabled><small>PNG o JPG · Hasta 5 MB</small></label>
-      <label data-mode="upload" hidden>PDF completo firmado<input type="file" name="files" accept="application/pdf,.pdf" data-signed-pdf disabled><small>Hasta <%= maxUpload %> MB · <%= info.pages %> <%= info.pages===1 ? 'página' : 'páginas' %></small></label>
-      <div data-placement-panel>
+      <div data-mode="draw" <%= initialMethod==='draw' ? '' : 'hidden' %>><div class="signature-pad-frame"><canvas data-signature-pad aria-label="Dibujar mi firma"></canvas></div><button class="ghost-button" type="button" data-clear-signature>Limpiar firma</button></div>
+      <label data-mode="image" <%= initialMethod==='image' ? '' : 'hidden' %>>Imagen de mi firma<input type="file" name="files" accept="image/png,image/jpeg,.png,.jpg,.jpeg" data-signature-image <%= initialMethod==='image' ? 'required' : 'disabled' %>><small>PNG o JPG · Hasta 5 MB</small></label>
+      <label data-mode="upload" <%= initialMethod==='upload' ? '' : 'hidden' %>>PDF completo firmado<input type="file" name="files" accept="application/pdf,.pdf" data-signed-pdf <%= initialMethod==='upload' ? 'required' : 'disabled' %>><small>Hasta <%= maxUpload %> MB · <%= info.pages %> <%= info.pages===1 ? 'página' : 'páginas' %></small></label>
+      <div data-placement-panel <%= initialMethod==='upload' ? 'hidden' : '' %>>
         <div class="academic-tools"><label>Página<select data-signature-page><% for (let page=1;page<=info.pages;page++) { %><option value="<%= page %>"><%= page %> de <%= info.pages %></option><% } %></select></label><label>Tamaño de firma<input type="range" min="8" max="45" value="25" step="1" data-signature-size></label></div>
         <div class="signature-pdf-stage" data-pdf-stage tabindex="0" role="application" aria-label="Posición de firma en el documento" title="Posición de la firma"><canvas data-pdf-canvas></canvas><img data-signature-preview alt="Posición de mi firma" hidden draggable="false"></div>
         <p class="muted" data-preview-status role="status">Cargando vista previa…</p>
       </div>
       <label class="signature-consent"><input type="checkbox" name="consent" value="1" required>Confirmo que he revisado este documento y que la firma que incorporo es mía.</label>
       <p class="academic-error" data-signature-error role="alert"></p>
-      <button class="primary-button" type="submit" data-signature-submit disabled><%= doc.delivery_state==='prepared' ? 'Guardar firma y continuar al envío' : 'Guardar firma' %></button>
+      <button class="primary-button" type="submit" data-signature-submit disabled><%= initialMethod==='upload' ? (doc.delivery_state==='prepared' ? 'Guardar PDF firmado y continuar al envío' : 'Guardar PDF firmado') : (doc.delivery_state==='prepared' ? 'Guardar firma y continuar al envío' : 'Guardar firma') %></button>
     </form>
   </section>
   <% } else if (doc.is_current && doc.latest_id===doc.id && doc.status!=='draft' && doc.activity_id && !signatures.some((row) => row.signer_role==='professor')) { %><p class="muted">Pendiente de la firma del profesor.</p><% } %>

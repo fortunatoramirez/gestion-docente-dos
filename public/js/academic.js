@@ -53,7 +53,8 @@
   });
   const report=document.querySelector('[data-activity-report]');
   if (report) report.addEventListener('input',function () {
-    report.dataset.dirty='1';const sign=report.querySelector('[name="action"][value="sign"]');if (sign) sign.textContent='Firmar';
+    report.dataset.dirty='1';const sign=report.querySelector('[name="action"][value="sign"]');if (sign) sign.textContent='Firmar en línea';
+    const external=report.querySelector('[name="action"][value="sign_external"]');if (external) external.hidden=false;
     const ready=document.querySelector('[data-signature-ready]'),state=document.querySelector('[data-prepared-state]');
     if (ready) ready.hidden=true;if (state) state.textContent='Cambios pendientes de guardar y firmar.';
   });
@@ -98,7 +99,7 @@
         return;
       }
       if (form.hasAttribute('data-activity-report')) {
-        const required=['sign','submit'].includes(event.submitter?.value);
+        const required=['sign','sign_external','submit'].includes(event.submitter?.value);
         form.querySelectorAll('textarea').forEach(function (textarea) { textarea.required=required; });
       }
       if (!form.checkValidity()) { event.preventDefault(); form.reportValidity(); return; }

@@ -328,6 +328,45 @@ test('sábanas PDF, periodos y actividades complementarias por HTTP',async (t) =
     assert.deepEqual(await storage.read(unsignedLegacy),legacyBytes,'Unsigned legacy PDFs are versioned rather than overwritten');
     if (sql) await require('./migrate-signatures')();
   });
+  await t.test('reporte final: descarga y carga externa visibles sin entregar antes de tiempo',async () => {
+    const signatures=require('../src/academic/signatureModel');
+    const created=await request('/actividades',teacher,{activity_code:'R711'});
+    const route=created.headers.get('location').slice(prefix.length),id=Number(route.split('/').at(-1));
+    assert.equal((await request(route,admin,{...fields,action:'sign_external',revision:'0'})).status,403);
+    const prepared=await request(route,teacher,{...fields,action:'sign_external',revision:'0'});
+    assert.equal(prepared.status,302);assert.match(prepared.headers.get('location'),/\/firmas\/activity\/\d+\?metodo=upload$/);
+    const version=(await model.versions(id))[0],signatureRoute='/firmas/activity/'+version.id;
+    assert.equal(version.delivery_state,'prepared');assert.equal((await model.findActivity(id)).status,'draft');
+    const repeated=await request(route,teacher,{...fields,action:'sign_external',revision:String((await model.findActivity(id)).revision)});
+    assert.equal(repeated.headers.get('location'),prepared.headers.get('location'));assert.equal((await model.versions(id)).length,1);
+    assert.equal((await model.findActivity(id)).status,'draft','Choosing external signing must never publish the report');
+    const html=await (await request(signatureRoute+'?metodo=upload',teacher)).text();
+    assert(html.includes('Subir reporte firmado'));assert(html.includes('Descargar para firmar'));
+    assert.match(html,/value="upload" checked/);assert.match(html,/data-signed-pdf required/);
+    assert.match(await (await request(signatureRoute,teacher)).text(),/value="draw" checked/);
+    assert.match(await (await request(signatureRoute+'?metodo=invalido',teacher)).text(),/value="draw" checked/);
+    const original=Buffer.from(await (await request(signatureRoute+'/documento',teacher)).arrayBuffer());
+    assert.deepEqual(original,await storage.read(version));
+    const document=await PDFDocument.load(original);document.getPage(0).drawText('Firma manuscrita aportada por el docente',{x:60,y:65,size:9});
+    const external=Buffer.from(await document.save());
+    function form(bytes,name='reporte_firmado.pdf') {
+      const body=new FormData();
+      for (const key of ['csrf','token','source_hash','source_id']) body.set(key,html.match(new RegExp('name="'+key+'" value="([^"]*)"'))[1]);
+      body.set('method','upload');body.set('consent','1');body.set('files',new Blob([bytes]),name);return body;
+    }
+    assert.equal((await request(signatureRoute,teacher,form(original))).status,422,'An unchanged unsigned PDF is rejected');
+    assert.equal((await request(signatureRoute,teacher,form('not a pdf'))).status,422);
+    const denied=form(external);denied.set('csrf','no-valido');assert.equal((await request(signatureRoute,teacher,denied)).status,403);
+    const uploaded=await request(signatureRoute,teacher,form(external));assert.equal(uploaded.status,302);assert.equal(uploaded.headers.get('location'),prefix+route+'?firmado=1');
+    const copies=await signatures.list('activity',version.id);assert.equal(copies.length,1);assert.equal(copies[0].method,'upload');
+    assert.equal(copies[0].signer_id,teacher.id);assert.deepEqual(await storage.read(copies[0]),external);assert.deepEqual(await storage.read(version),original);
+    assert.equal((await model.findActivity(id)).status,'draft');assert((await (await request(route,teacher)).text()).includes('Enviar reporte firmado'));
+    const submitted=await request(route,teacher,{...fields,action:'submit',revision:String((await model.findActivity(id)).revision)});assert.equal(submitted.status,302);
+    assert.equal((await model.findActivity(id)).status,'submitted');assert.equal((await model.versions(id)).length,1);
+    assert.deepEqual(Buffer.from(await (await request(route+'/pdf/'+version.id,teacher)).arrayBuffer()),external,'Delivery reuses the exact externally signed PDF');
+    assert.deepEqual(await storage.read(version),original,'The original unsigned report remains available after delivery');
+    const headHtml=await (await request(route,other)).text();assert(headHtml.includes('Subir PDF firmado'));
+  });
   await t.test('cambio de semestre durante una carga y consulta histórica protegida',async () => {
     const filesBefore=(await fs.readdir(uploads,{ recursive:true })).sort();
     const originalStore=storage.store;

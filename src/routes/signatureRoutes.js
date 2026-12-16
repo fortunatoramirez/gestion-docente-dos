@@ -39,9 +39,11 @@ router.get('/:kind/:version',handle(async (req,res) => {
   req.session.signatureCsrf ||= crypto.randomBytes(32).toString('hex');
   const bytes=await storage.read(req.signatureSource);
   const info=await withLock('pdf-validation',() => signaturePdf.inspect(bytes));
-  const title=req.signatureRole ? (req.signatureDoc.activity_id ? 'Firmar reporte' : 'Firmar sábana de calificaciones') : 'Firmas del documento';
+  const initialMethod=info.certified ? 'upload' : ['draw','image','upload'].includes(req.query.metodo) ? req.query.metodo : 'draw';
+  const title=req.signatureRole ? (initialMethod==='upload' ? (req.signatureDoc.activity_id ? 'Subir reporte firmado' : 'Subir sábana firmada')
+    : req.signatureDoc.activity_id ? 'Firmar reporte' : 'Firmar sábana de calificaciones') : 'Firmas del documento';
   return res.render('academic-signature.html',{title,doc:req.signatureDoc,signatures:req.signatureRows,role:req.signatureRole,
-    returnPath:req.signatureReturn,sourceHash:digest(bytes),sourceId:req.signatureRows.at(-1)?.id || 0,info,
+    returnPath:req.signatureReturn,sourceHash:digest(bytes),sourceId:req.signatureRows.at(-1)?.id || 0,info,initialMethod,
     signaturePath:'/firmas/'+req.params.kind+'/'+req.params.version,csrf:req.session.signatureCsrf,saved:req.query.guardado==='1',uploaded:req.query.cargado==='1'});
 }));
 router.get('/:kind/:version/vista-previa',handle(async (req,res) => {
