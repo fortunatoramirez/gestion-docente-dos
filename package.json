@@ -19,7 +19,8 @@
     "test:academic": "node --test scripts/test-academic.js",
     "db:migrate-signatures": "node scripts/migrate-signatures.js",
     "db:migrate-signing-flow": "node scripts/migrate-signing-flow.js",
-    "test:signatures": "node --test scripts/test-signature-pdf.js"
+    "test:signatures": "node --test scripts/test-signature-pdf.js",
+    "test:mysql-config": "node --test scripts/test-mysql-config.js"
   },
   "keywords": [
     "express",

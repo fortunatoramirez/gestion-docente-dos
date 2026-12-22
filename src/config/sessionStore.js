@@ -1,4 +1,5 @@
 const MySQLStoreFactory = require('express-mysql-session');
+const mysql = require('mysql2/promise');
 
 const mysqlConfig = require('./mysql');
 
@@ -18,8 +19,10 @@ function createSessionStore(session) {
   if (sessionStoreName() !== 'mysql') return null;
 
   const MySQLStore = MySQLStoreFactory(session);
+  // The store filters connection options; a supplied pool preserves socketPath.
   return new MySQLStore({
     ...mysqlConfig,
+    endConnectionOnClose: true,
     clearExpired: true,
     checkExpirationInterval: 15 * 60 * 1000,
     expiration: sessionTtlMs(),
@@ -32,7 +35,7 @@ function createSessionStore(session) {
         data: 'data'
       }
     }
-  });
+  }, mysql.createPool(mysqlConfig));
 }
 
 module.exports = {

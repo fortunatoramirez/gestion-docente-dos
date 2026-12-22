@@ -6,4 +6,7 @@ const mysqlConfig = {
   database: process.env.DB_NAME || 'gestion_docente_dos'
 };
 
+const socketPath = String(process.env.DB_SOCKET_PATH || '').trim();
+if (socketPath) mysqlConfig.socketPath = socketPath;
+
 module.exports = mysqlConfig;

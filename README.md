@@ -153,6 +153,14 @@ mysql -u root -p < db/schema.sql
 
 Actualiza `.env` con tus credenciales de MySQL y carga los datos iniciales extraidos del PDF:
 
+Si MySQL se ejecuta en la misma MV Ubuntu, configura
+`DB_SOCKET_PATH=/var/run/mysqld/mysqld.sock`. La aplicación y las sesiones usan
+este canal local con las credenciales de `DB_USER` y `DB_PASSWORD`; cuando la
+variable está vacía conservan la conexión TCP de `DB_HOST` y `DB_PORT`.
+El usuario MySQL debe tener acceso desde `localhost`. El socket permite el
+inicio de sesión después de reiniciar MySQL sin habilitar la recuperación de
+claves por una conexión TCP sin TLS. Reinicia el servicio tras cambiar `.env`.
+
 ```bash
 npm run db:seed
 ```
